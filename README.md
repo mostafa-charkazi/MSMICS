@@ -20,3 +20,13 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 - `Software/` — Flask web application.
 - `Simulation/` — Simulation models and related files.
 - `Documentation/` — Project documentation and images.
+
+## PCB Design
+
+### Front View
+
+![MSMICS PCB Front View](Documentation/Images/PCB_Front.png)
+
+### Back View
+
+![MSMICS PCB Back View](Documentation/Images/PCB_Back.png)
