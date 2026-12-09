@@ -7,20 +7,20 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 
 ## Project Components
 
-- **Hardware:** Custom PCB design, schematic, and manufacturing files.
+- **Hardware:** Custom PCB design, schematics, and manufacturing files.
 - **Firmware:** ESP32 firmware for sensor acquisition, data processing, and control.
 - **Web Application:** Flask-based application for monitoring, configuration, and data visualization.
-- **Simulation:** Simulation of selected system components, if applicable.
-- **Documentation:** Project documentation, design files, and technical references.
-
+- **Simulation:** Circuit simulations of selected hardware subsystems.
+- **Documentation:** Project documentation, schematics, design files, and technical references.
+- 
 ## Repository Structure
 
 - `Hardware/` — PCB and schematic design files.
 - `Firmware/` — ESP32 firmware.
 - `Software/` — Flask web application.
 - `Simulation/` — Simulation models and related files.
-- `Documentation/` — Project documentation and images.
-
+- `Documentation/` — Project documentation, PDF schematics, and images.
+- 
 ## PCB Design
 
 ### Front View
@@ -31,8 +31,8 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 
 ![MSMICS PCB Back View](Documentation/Images/PCB_Back.png)
 
-## Circuit Schematic
+## Circuit Schematics & Simulations
 
-The complete circuit schematic is available in PDF format.
-
-[View Schematic (PDF)](Documentation/Schematic.pdf)
+- **Main System Schematic:** [View Main Schematic (PDF)](Documentation/Schematic.pdf)
+- **MOSFET Driver Stage Schematic:** [View MOSFET Driver Schematic (PDF)](Documentation/MOSFET_Driver.pdf)
+- **MOSFET Driver Simulation:** [`Simulation/MOSFET_Driver.pdsprj`](Simulation/MOSFET_Driver.pdsprj) (Proteus Design Suite)
