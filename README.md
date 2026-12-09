@@ -30,3 +30,9 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 ### Back View
 
 ![MSMICS PCB Back View](Documentation/Images/PCB_Back.png)
+
+## Circuit Schematic
+
+The complete circuit schematic is available in PDF format.
+
+[View Schematic (PDF)](Documentation/Schematic.pdf)
