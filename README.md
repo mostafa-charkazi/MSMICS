@@ -12,7 +12,7 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 - **Web Application:** Flask-based application for monitoring, configuration, and data visualization.
 - **Simulation:** Circuit simulations of selected hardware subsystems.
 - **Documentation:** Project documentation, schematics, design files, and technical references.
-- 
+
 ## Repository Structure
 
 - `Hardware/` — PCB and schematic design files.
@@ -20,7 +20,7 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 - `Software/` — Flask web application.
 - `Simulation/` — Simulation models and related files.
 - `Documentation/` — Project documentation, PDF schematics, and images.
-- 
+
 ## PCB Design
 
 ### Front View
@@ -34,5 +34,7 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 ## Circuit Schematics & Simulations
 
 - **Main System Schematic:** [View Main Schematic (PDF)](Documentation/Schematic.pdf)
-- **MOSFET Driver Stage Schematic:** [View MOSFET Driver Schematic (PDF)](Documentation/MOSFET_Driver.pdf)
+- **MOSFET Driver Stage Simulation Result:** [View MOSFET Driver Simulation Result (PDF)](Documentation/MOSFET_Driver.pdf)
+- **Relay Driver Stage Simulation Result:** [View Relay Driver Simulation Result (PDF)](Documentation/RELAY_Driver.pdf)
 - **MOSFET Driver Simulation:** [`Simulation/MOSFET_Driver.pdsprj`](Simulation/MOSFET_Driver.pdsprj) (Proteus Design Suite)
+- **Relay Driver Simulation:** [`Simulation/RELAY_Driver.pdsprj`](Simulation/RELAY_Driver.pdsprj) (Proteus Design Suite)
