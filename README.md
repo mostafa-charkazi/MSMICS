@@ -36,5 +36,5 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 - **Main System Schematic:** [View Main Schematic (PDF)](Documentation/Schematic.pdf)
 - **MOSFET Driver Stage Simulation Result:** [View MOSFET Driver Simulation Result (PDF)](Documentation/MOSFET_Driver.pdf)
 - **Relay Driver Stage Simulation Result:** [View Relay Driver Simulation Result (PDF)](Documentation/RELAY_Driver.pdf)
-- **MOSFET Driver Simulation:** [`Simulation/MOSFET_Driver.pdsprj`](Simulation/MOSFET_Driver.pdsprj) (Proteus Design Suite)
-- **Relay Driver Simulation:** [`Simulation/RELAY_Driver.pdsprj`](Simulation/RELAY_Driver.pdsprj) (Proteus Design Suite)
+- **MOSFET Driver Simulation:** [`Simulation/Actuators/MOSFET_Driver.pdsprj`](Simulation/Actuators/MOSFET_Driver.pdsprj) (Proteus Design Suite)
+- **Relay Driver Simulation:** [`Simulation/Actuators/RELAY_Driver.pdsprj`](Simulation/Actuators/RELAY_Driver.pdsprj) (Proteus Design Suite)
