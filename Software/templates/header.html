@@ -1,0 +1,96 @@
+{% if request.endpoint != 'login.login_overview' and not error_code %}
+<header class="fixed top-0 left-0 right-0 z-50 bg-surface-container-lowest/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+  <div class="h-16 w-full px-space-lg flex items-center justify-between gap-space-md relative">
+    
+    <!-- Left Side: Logo & Brand -->
+    <div class="flex items-center gap-space-lg">
+      <div class="flex items-center gap-space-sm">
+        <img alt="Brand logo" class="h-8 w-auto object-contain" src="{{ url_for('static', filename='img/logo.png') }}">
+        <div class="flex flex-col">
+          <span class="font-headline-md text-headline-md tracking-tight text-primary leading-tight">Multi-Sensor Monitoring</span>
+          <span class="font-label-caps text-label-caps text-on-surface-variant">Intelligent Control System</span>
+        </div>
+      </div>
+      
+      <!-- Desktop Navigation -->
+      <nav class="hidden xl:flex items-center gap-space-xs">
+        <a href="{{ url_for('dashboard.dashboard_overview') }}" class="{% if request.endpoint == 'dashboard.dashboard_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} px-space-md py-space-xs rounded font-headline-sm text-headline-sm transition-colors">Dashboard</a>
+        
+        <a href="{{ url_for('sensors.sensors_overview') }}" class="{% if request.endpoint == 'sensors.sensors_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} px-space-md py-space-xs rounded font-headline-sm text-headline-sm transition-colors">Sensors</a>
+        
+        <a href="{{ url_for('actuators.actuators_overview') }}" class="{% if request.endpoint == 'actuators.actuators_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} px-space-md py-space-xs rounded font-headline-sm text-headline-sm transition-colors">Actuators</a>
+        
+        <a href="{{ url_for('automation_rules.automation_rules_overview') }}" class="{% if request.endpoint == 'automation_rules.automation_rules_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} px-space-md py-space-xs rounded font-headline-sm text-headline-sm transition-colors">Automation Rules</a>
+        
+        <a href="{{ url_for('analytics.analytics_overview') }}" class="{% if request.endpoint == 'analytics.analytics_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} px-space-md py-space-xs rounded font-headline-sm text-headline-sm transition-colors">Analytics</a>
+        
+        <a href="{{ url_for('activity_log.activity_log_overview') }}" class="{% if request.endpoint == 'activity_log.activity_log_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} px-space-md py-space-xs rounded font-headline-sm text-headline-sm transition-colors">Activity Log</a>
+     </nav>
+    </div>
+
+    <!-- Right Side: Status, User Menu & Hamburger Toggle -->
+    <div class="flex items-center gap-space-md">
+      <div class="hidden md:flex items-center gap-space-xs px-space-sm py-space-xs rounded bg-surface-container-low">
+        <div class="flex items-center gap-space-xs px-space-xs"><span class="material-symbols-outlined text-primary-container text-[14px]">memory</span><span class="font-label-caps text-label-caps text-on-surface">ESP32-C3</span></div>
+        <div class="flex items-center gap-space-xs px-space-xs"><span class="material-symbols-outlined text-tertiary text-[14px]">wifi</span><span class="font-label-caps text-label-caps text-tertiary">Wi-Fi 4 @ 2.4GHz</span></div>
+        <div class="flex items-center gap-space-xs px-space-xs"><span class="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse"></span><span class="font-label-caps text-label-caps text-on-surface">ONLINE</span></div>
+      </div>
+      
+      <div class="flex items-center gap-space-sm relative">
+        
+        <!-- Profile Icon / Dropdown Toggle Button -->
+        <button id="profile-menu-btn" class="w-9 h-9 rounded-full bg-primary hover:bg-primary-fixed-dim transition-colors flex items-center justify-center cursor-pointer shadow-sm focus:outline-none">
+          <span class="material-symbols-outlined text-on-primary text-[18px]">person</span>
+        </button>
+
+        <!-- Profile Dropdown Menu (Hidden by default) -->
+        <div id="profile-dropdown" class="hidden absolute right-0 top-12 w-52 bg-surface-container-lowest border border-surface-container-high rounded-xl shadow-2xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+          <div class="px-4 py-2 border-b border-surface-container mb-1">
+            <span class="font-label-caps text-xs text-on-surface-variant uppercase block tracking-wider">Signed in as</span>
+            <span class="font-telemetry-sm font-bold text-on-surface truncate block">{{ current_user.username if current_user.is_authenticated else 'Operator' }}</span>
+          </div>
+
+        <a href="{{ url_for('login.profile') }}" class="flex items-center gap-3 px-4 py-2.5 text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors font-body-sm">
+            <span class="material-symbols-outlined text-[18px]">account_circle</span>
+            <span>Profile</span>
+          </a>
+          
+          <div class="h-px bg-surface-container my-1"></div>
+          
+          <button id="theme-toggle-btn" class="w-full flex items-center gap-3 px-4 py-2.5 text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors font-body-sm text-left">
+            <span class="material-symbols-outlined text-[18px]" id="theme-toggle-icon">light_mode</span>
+            <span id="theme-toggle-text">Switch to Light Mode</span>
+          </button>
+          
+          <div class="h-px bg-surface-container my-1"></div>
+
+          <a href="{{ url_for('login.logout') }}" class="flex items-center gap-3 px-4 py-2.5 text-error hover:bg-error-container/20 transition-colors font-body-sm">
+            <span class="material-symbols-outlined text-[18px]">logout</span>
+            <span>Logout</span>
+          </a>
+        </div>
+        
+        <!-- Mobile Navigation Menu Toggle Button -->
+        <button id="mobile-menu-btn" class="xl:hidden flex items-center justify-center p-1 rounded text-on-surface hover:bg-surface-container transition-colors">
+          <span class="material-symbols-outlined text-[28px]" id="mobile-menu-icon">menu</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Navigation Menu -->
+  <nav id="mobile-menu" class="hidden xl:hidden absolute top-16 left-0 w-full bg-surface-container-lowest/95 backdrop-blur-xl border-t border-surface-container shadow-xl flex-col px-space-md py-space-sm gap-space-xs">
+    <a href="{{ url_for('dashboard.dashboard_overview') }}" class="{% if request.endpoint == 'dashboard.dashboard_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} block px-space-md py-space-sm rounded font-headline-sm text-headline-sm transition-colors">Dashboard</a>
+    
+    <a href="{{ url_for('sensors.sensors_overview') }}" class="{% if request.endpoint == 'sensors.sensors_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} block px-space-md py-space-sm rounded font-headline-sm text-headline-sm transition-colors">Sensors</a>
+    
+    <a href="{{ url_for('actuators.actuators_overview') }}" class="{% if request.endpoint == 'actuators.actuators_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} block px-space-md py-space-sm rounded font-headline-sm text-headline-sm transition-colors">Actuators</a>
+    
+    <a href="{{ url_for('automation_rules.automation_rules_overview') }}" class="{% if request.endpoint == 'automation_rules.automation_rules_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} block px-space-md py-space-sm rounded font-headline-sm text-headline-sm transition-colors">Automation Rules</a>
+    
+    <a href="{{ url_for('analytics.analytics_overview') }}" class="{% if request.endpoint == 'analytics.analytics_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} block px-space-md py-space-sm rounded font-headline-sm text-headline-sm transition-colors">Analytics</a>
+    
+    <a href="{{ url_for('activity_log.activity_log_overview') }}" class="{% if request.endpoint == 'activity_log.activity_log_overview' %}bg-surface-container-high text-primary{% else %}text-on-surface-variant hover:bg-surface-container hover:text-on-surface{% endif %} block px-space-md py-space-sm rounded font-headline-sm text-headline-sm transition-colors">Activity Log</a>
+  </nav>
+</header>
+{% endif %}

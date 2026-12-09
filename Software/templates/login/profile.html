@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% block title %}Operator Profile{% endblock %}
+
+{% block content %}
+<div class="flex flex-col w-full min-h-[calc(100vh-5rem)] items-center justify-center py-space-xl px-space-md">
+  
+  <div class="w-full max-w-[640px] bg-surface-container-lowest rounded-xl shadow-2xl overflow-hidden border border-surface-container p-space-xl flex flex-col gap-space-lg relative">
+    
+    <!-- Top Header -->
+    <div class="flex items-center justify-between border-b border-surface-container pb-space-md">
+      <div class="flex items-center gap-space-sm">
+        <div class="w-10 h-10 rounded-lg bg-primary-container flex items-center justify-center text-on-primary-container">
+          <span class="material-symbols-outlined text-[24px]">manage_accounts</span>
+        </div>
+        <div>
+          <h1 class="font-headline-md text-headline-md text-on-surface">Operator Profile</h1>
+          <p class="font-label-caps text-label-caps text-on-surface-variant">SECURE NODE CREDENTIAL MANAGEMENT</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 px-3 py-1 bg-surface-container rounded-full">
+        <span class="w-2 h-2 rounded-full bg-tertiary animate-pulse"></span>
+        <span class="font-label-caps text-label-caps text-tertiary">ACTIVE SESSION</span>
+      </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          {% if category == 'error' %}
+            <div class="bg-error-container/20 border border-error/50 text-error px-4 py-2.5 rounded-lg flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px]">warning</span>
+              <span class="font-telemetry-sm text-sm text-error font-medium">{{ message }}</span>
+            </div>
+          {% else %}
+            <div class="bg-tertiary-container/30 border border-tertiary/50 px-4 py-2.5 rounded-lg flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px] text-tertiary">check_circle</span>
+              <span class="font-telemetry-sm text-sm text-tertiary font-semibold">{{ message }}</span>
+            </div>
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <!-- Profile Update Form -->
+    <form method="POST" action="{{ url_for('login.profile') }}" class="flex flex-col gap-space-md">
+      
+      <!-- Username (Locked / Read-only) -->
+      <div class="flex flex-col gap-1.5">
+        <label class="font-label-caps text-label-caps text-on-surface-variant flex items-center justify-between">
+          <span>USERNAME (LOCKED)</span>
+          <span class="text-on-surface-variant/40">SYSTEM ID</span>
+        </label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/40 pointer-events-none text-[18px]">lock</span>
+          <input type="text" disabled value="{{ current_user.username }}" 
+                 class="w-full bg-surface-container/50 text-on-surface-variant font-telemetry-sm text-telemetry-sm pl-10 pr-3 py-3 rounded-lg outline-none cursor-not-allowed border border-surface-container-high">
+        </div>
+      </div>
+
+      <!-- Email Field -->
+      <div class="flex flex-col gap-1.5">
+        <label class="font-label-caps text-label-caps text-on-surface-variant flex items-center justify-between" for="email">
+          <span>LAB EMAIL</span>
+        </label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/50 pointer-events-none text-[18px]">mail</span>
+          <input name="email" id="email" type="email" value="{{ current_user.email }}" required
+                 class="w-full bg-surface-container-low text-on-surface font-telemetry-sm text-telemetry-sm pl-10 pr-3 py-3 rounded-lg outline-none border border-transparent focus:border-primary/50 transition-colors">
+        </div>
+      </div>
+
+      <!-- Phone Field -->
+      <div class="flex flex-col gap-1.5">
+        <label class="font-label-caps text-label-caps text-on-surface-variant flex items-center justify-between" for="phone">
+          <span>PHONE NUMBER</span>
+        </label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/50 pointer-events-none text-[18px]">phone</span>
+          <input name="phone" id="phone" type="text" value="{{ current_user.phone or '' }}" 
+                 class="w-full bg-surface-container-low text-on-surface font-telemetry-sm text-telemetry-sm pl-10 pr-3 py-3 rounded-lg outline-none border border-transparent focus:border-primary/50 transition-colors" placeholder="+98 ...">
+        </div>
+      </div>
+
+      <!-- Password Section Divider -->
+      <div class="border-t border-surface-container pt-space-md mt-space-xs">
+        <h2 class="font-headline-sm text-headline-sm text-on-surface mb-2">Security & Credentials</h2>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mb-space-md">Leave password fields blank if you do not wish to modify your current access pin.</p>
+      </div>
+
+      <!-- New Password -->
+      <div class="flex flex-col gap-1.5">
+        <label class="font-label-caps text-label-caps text-on-surface-variant" for="new_password">NEW PASSWORD</label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/50 pointer-events-none text-[18px]">key</span>
+          <input name="new_password" id="new_password" type="password" placeholder="••••••••••••"
+                 class="w-full bg-surface-container-low text-on-surface font-telemetry-sm text-telemetry-sm pl-10 pr-3 py-3 rounded-lg outline-none border border-transparent focus:border-primary/50 transition-colors tracking-widest">
+        </div>
+      </div>
+
+      <!-- Confirm New Password -->
+      <div class="flex flex-col gap-1.5">
+        <label class="font-label-caps text-label-caps text-on-surface-variant" for="confirm_password">CONFIRM NEW PASSWORD</label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/50 pointer-events-none text-[18px]">key</span>
+          <input name="confirm_password" id="confirm_password" type="password" placeholder="••••••••••••"
+                 class="w-full bg-surface-container-low text-on-surface font-telemetry-sm text-telemetry-sm pl-10 pr-3 py-3 rounded-lg outline-none border border-transparent focus:border-primary/50 transition-colors tracking-widest">
+        </div>
+      </div>
+
+      <!-- Submit Button -->
+      <div class="flex items-center justify-end gap-space-sm pt-space-sm">
+        <a href="{{ url_for('dashboard.dashboard_overview') }}" class="px-space-md py-3 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-headline-sm transition-colors">
+          Cancel
+        </a>
+        <button type="submit" class="px-space-xl py-3 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-headline-sm text-headline-sm transition-colors shadow-md">
+          Save Changes
+        </button>
+      </div>
+
+    </form>
+  </div>
+</div>
+{% endblock %}

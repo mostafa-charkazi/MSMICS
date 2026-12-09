@@ -1,0 +1,433 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="flex flex-col w-full pb-space-xl relative">
+
+  <!-- Ambient Decor -->
+  <div class="relative w-full overflow-hidden">
+    <div
+      class="absolute -top-32 left-1/4 w-[600px] h-[600px] rounded-full bg-secondary/5 blur-[120px] pointer-events-none">
+    </div>
+    <div
+      class="absolute -top-10 right-1/6 w-[400px] h-[400px] rounded-full bg-tertiary-container/10 blur-[100px] pointer-events-none">
+    </div>
+  </div>
+
+  <!-- Tactical Top Banner Bar -->
+  <div
+    class="w-full flex flex-col xl:flex-row xl:items-end justify-between gap-space-md pt-space-md mb-space-xl pb-space-sm border-b border-surface-container-high">
+    <div>
+      <div class="flex items-center gap-space-xs mb-2">
+        <span class="font-label-caps text-label-caps text-tertiary tracking-[0.2em] uppercase">Mostafa Charkazi //
+          401249015</span>
+        <span class="w-1.5 h-1.5 bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]"></span>
+      </div>
+      <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-bold">Intelligent Control Center
+      </h1>
+      <p class="font-body-md text-body-md text-on-surface-variant mt-1">Multi-Sensor Telemetry & Autonomous Hardware
+        Management.</p>
+    </div>
+
+    <!-- Quick Metrics Strip -->
+    <div class="flex flex-wrap items-center gap-space-md">
+
+      <!-- Live System Clock -->
+      <div
+        class="flex items-center gap-space-sm px-space-md py-2 bg-surface-container-lowest border border-surface-container rounded-lg shadow-inner">
+        <span class="material-symbols-outlined text-primary text-[20px]">timer</span>
+        <div class="flex flex-col">
+          <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">LOCAL SYS TIME</span>
+          <span class="font-telemetry-md text-telemetry-md text-on-surface font-bold leading-tight"
+            id="live-clock">--:--:--.---</span>
+        </div>
+      </div>
+
+      <!-- MQTT Telemetry Pipeline -->
+      <div
+        class="flex items-center gap-space-sm px-space-md py-2 bg-surface-container-lowest border border-surface-container rounded-lg shadow-inner">
+        <div class="relative flex items-center justify-center">
+          <span class="w-2.5 h-2.5 rounded-full bg-tertiary animate-ping absolute"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-tertiary relative shadow-[0_0_8px_currentColor]"></span>
+        </div>
+        <div class="flex flex-col">
+          <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">MQTT CLOUD</span>
+          <span
+            class="font-telemetry-sm text-[11px] text-tertiary font-bold tracking-wider leading-tight">CONNECTED</span>
+        </div>
+      </div>
+
+      <!-- REFRESH Button -->
+      <button id="poll-btn"
+        class="flex items-center gap-space-xs bg-primary text-background font-headline-sm text-headline-sm px-space-lg py-2.5 rounded-lg shadow-[0_4px_14px_rgba(0,240,255,0.3)] hover:shadow-[0_6px_20px_rgba(0,240,255,0.5)] hover:-translate-y-0.5 transition-all cursor-pointer font-bold">
+        <span class="material-symbols-outlined text-[20px]">sync</span>
+        <span>FORCE SYNC</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Dynamic Sensor Readouts Bento Grid -->
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-space-md mb-space-xl" id="sensor-grid">
+
+    {% for sensor in sensors %}
+    <!-- Dynamic Theming based on Unit -->
+    {% set u = sensor.measurement_unit %}
+    {% if u == '°C' %}
+    {% set color = 'tertiary' %} {% set icon = 'thermostat' %}
+    {% elif u == '%RH' %}
+    {% set color = 'secondary' %} {% set icon = 'humidity_percentage' %}
+    {% elif u|upper == 'LUX' %}
+    {% set color = 'primary-fixed-dim' %} {% set icon = 'wb_sunny' %}
+    {% elif u|upper in ['VDC', 'V'] %}
+    {% set color = 'primary' %} {% set icon = 'bolt' %}
+    {% elif u|upper in ['AQI', 'PPM'] %}
+    {% set color = 'outline' %} {% set icon = 'air' %}
+    {% else %}
+    {% set color = 'primary' %} {% set icon = 'sensors' %}
+    {% endif %}
+
+    <article
+      class="sensor-node flex flex-col p-space-md bg-surface-container-lowest border border-surface-container shadow-md hover:border-{{ color }}/40 hover:shadow-[0_4px_20px_rgba(0,0,0,0.1)] transition-all rounded-xl relative group">
+
+      <!-- Glow Decorator -->
+      <div
+        class="absolute top-0 right-0 w-32 h-32 bg-{{ color }}/5 rounded-bl-full pointer-events-none group-hover:bg-{{ color }}/10 transition-colors">
+      </div>
+
+      <!-- Header Row -->
+      <div class="flex justify-between items-start z-10 mb-space-md">
+        <div class="flex items-center gap-space-sm">
+          <div
+            class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center border border-surface-container-highest text-{{ color }} shadow-inner shrink-0">
+            <span class="material-symbols-outlined text-[20px]">{{ icon }}</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-{{ color }} animate-pulse shadow-[0_0_8px_currentColor]"></span>
+              <span class="font-label-caps text-[10px] text-{{ color }} tracking-widest">{{ sensor.identifier }}</span>
+            </div>
+            <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold truncate max-w-[150px]"
+              title="{{ sensor.name }}">{{ sensor.name }}</h3>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telemetry Screen (Inset) -->
+      <div
+        class="flex flex-col z-10 bg-surface-container px-space-sm py-space-sm rounded-lg border border-surface-container-highest shadow-inner mb-space-md relative overflow-hidden">
+        <div class="flex items-baseline justify-between mb-1">
+          <div class="flex items-baseline gap-1">
+            <!-- Dynamically routed telemetry span -->
+            <span
+              class="live-sensor-value font-telemetry-lg text-[26px] text-{{ color }} font-bold leading-none tracking-tight"
+              data-identifier="{{ sensor.identifier }}" id="val-{{ sensor.identifier }}">--</span>
+            <span class="font-label-caps text-[10px] text-{{ color }}">{{ sensor.measurement_unit }}</span>
+          </div>
+          <!-- Individual sync indicator -->
+          <span class="font-label-caps text-[8px] text-outline uppercase last-read-indicator"
+            id="indicator-{{ sensor.identifier }}">LIVE</span>
+        </div>
+
+        <!-- Pseudo Waveform Trace -->
+        <div class="w-full h-5 mt-1 text-{{ color }}/50">
+          <svg class="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 24">
+            {% if loop.index % 2 == 0 %}
+            <path d="M0,20 L20,18 L40,22 L60,14 L80,16 L100,10" fill="none" stroke="currentColor" stroke-width="1.5">
+            </path>
+            <circle class="fill-{{ color }}" cx="100" cy="10" r="2.5"></circle>
+            {% else %}
+            <path d="M0,14 L15,10 L30,16 L50,8 L75,12 L100,6" fill="none" stroke="currentColor" stroke-width="1.5">
+            </path>
+            <circle class="fill-{{ color }}" cx="100" cy="6" r="2.5"></circle>
+            {% endif %}
+          </svg>
+        </div>
+      </div>
+
+      <!-- Bottom Controls -->
+      <div class="flex items-end justify-between mt-auto z-10 pt-space-xs border-t border-surface-container-highest">
+        <div class="flex flex-col min-w-0 pr-2">
+          <span class="font-label-caps text-[9px] text-on-surface-variant mb-0.5">BUS INTERFACE</span>
+          <span class="font-telemetry-sm text-[11px] text-on-surface font-bold flex items-center gap-1">
+            {{ sensor.bus_interface }}
+            <span class="text-outline font-normal truncate max-w-[90px] xl:max-w-[110px]"
+              title="{{ sensor.address_pin }}">({{ sensor.address_pin }})</span>
+          </span>
+        </div>
+        <a href="/analytics/?sensor={{ sensor.identifier }}&limit=100"
+          class="flex items-center justify-center w-8 h-8 rounded-full bg-surface-container hover:bg-primary/20 text-on-surface-variant hover:text-primary transition-all duration-200"
+          title="View Data Trends">
+          <span class="material-symbols-outlined text-[18px]">insights</span>
+        </a>
+      </div>
+
+    </article>
+    {% endfor %}
+
+  </div>
+
+  <!-- Hardware Controls: Combined Relays & MOSFETs Box -->
+  <div
+    class="col-span-full w-full flex flex-col bg-surface-container-lowest p-space-lg rounded-xl shadow-xl border border-primary/20 relative overflow-hidden mb-space-xl">
+    <!-- Top accent line -->
+    <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50">
+    </div>
+
+    <!-- Header Section -->
+    <div
+      class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-surface-container pb-space-md mb-space-md z-10">
+      <div class="flex items-center gap-space-sm">
+        <span
+          class="w-10 h-10 rounded bg-surface-container-high flex items-center justify-center text-primary shadow-inner border border-surface-container-highest">
+          <span class="material-symbols-outlined text-[24px]">power</span>
+        </span>
+        <div>
+          <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">Actuator Control Center
+          </h2>
+          <p class="font-body-sm text-body-sm text-on-surface-variant">Manual override for configured Relays and MOSFET
+            channels.</p>
+        </div>
+      </div>
+      <div
+        class="flex items-center gap-2 mt-4 sm:mt-0 bg-surface-container px-3 py-1.5 rounded-md border border-surface-container-highest shadow-inner">
+        <span class="w-2 h-2 rounded-full bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]"></span>
+        <span class="font-telemetry-sm text-[11px] font-bold text-on-surface tracking-wider">HARDWARE READY</span>
+      </div>
+    </div>
+
+    <!-- 2x2 Grid for Relays and MOSFETs -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-xl mt-space-xs z-10">
+
+      <!-- Column 1: Discrete Actuators (Relays) -->
+      <div class="flex flex-col gap-space-md">
+        <h3
+          class="font-label-caps text-label-caps text-tertiary uppercase mb-space-xs flex items-center gap-space-xs border-b border-surface-container pb-2">
+          <span class="material-symbols-outlined text-[18px]">toggle_on</span> Discrete Relays
+        </h3>
+        <!-- Dynamically injected Relays -->
+        <div id="relays-container" class="flex flex-col gap-space-md">
+          <div class="font-telemetry-sm text-[11px] text-outline animate-pulse">Syncing hardware state...</div>
+        </div>
+      </div>
+
+      <!-- Column 2: MOSFET PWM Channels -->
+      <div class="flex flex-col gap-space-md">
+        <h3
+          class="font-label-caps text-label-caps text-primary uppercase mb-space-xs flex items-center gap-space-xs border-b border-surface-container pb-2">
+          <span class="material-symbols-outlined text-[18px]">tune</span> MOSFET PWM Channels
+        </h3>
+        <!-- Dynamically injected MOSFETs -->
+        <div id="mosfets-container" class="flex flex-col gap-space-md">
+          <div class="font-telemetry-sm text-[11px] text-outline animate-pulse">Syncing hardware state...</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+
+    // --- 1. Live System Clock ---
+    function updateClock() {
+      const now = new Date();
+      const hours = String(now.getHours()).padStart(2, '0');
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      const seconds = String(now.getSeconds()).padStart(2, '0');
+      const ms = String(now.getMilliseconds()).padStart(3, '0');
+      document.getElementById('live-clock').textContent = `${hours}:${minutes}:${seconds}.${ms}`;
+    }
+    setInterval(updateClock, 100);
+    updateClock();
+
+    // --- 2. Dynamic API Parameterized Polling Logic ---
+    const fetchAllTelemetry = () => {
+      const sensorElements = document.querySelectorAll('.live-sensor-value');
+
+      sensorElements.forEach(element => {
+        const identifier = element.getAttribute('data-identifier');
+
+        fetch(`/api/telemetry/${identifier}`)
+          .then(res => res.json())
+          .then(data => {
+            if (data.value === "--") {
+              element.textContent = "--";
+            } else {
+              element.textContent = Number.isInteger(data.value) ? data.value : Number(data.value).toFixed(2);
+            }
+
+            // Flash the specific LIVE indicator for this sensor
+            const indicator = document.getElementById(`indicator-${identifier}`);
+            if (indicator) {
+              indicator.style.opacity = '0.3';
+              setTimeout(() => indicator.style.opacity = '1', 400);
+            }
+          })
+          .catch(err => console.error(`Sync failed for ${identifier}:`, err));
+      });
+    };
+
+    // --- 3. Fetch & Render Actuators from Database ---
+    const fetchActuators = () => {
+      fetch('/api/actuators').then(res => res.json()).then(data => {
+        const relaysContainer = document.getElementById('relays-container');
+        const mosfetsContainer = document.getElementById('mosfets-container');
+
+        relaysContainer.innerHTML = '';
+        mosfetsContainer.innerHTML = '';
+
+        if (data.actuators && data.actuators.length > 0) {
+          data.actuators.forEach(act => {
+            const isMosfet = act.channel_type === 'MOSFET';
+            const isActive = act.current_state;
+
+            const accentClass = isMosfet ? 'primary' : 'tertiary';
+            const activeLabel = isActive ? 'ACTIVE' : 'STANDBY';
+            const labelColor = isActive ? `text-${accentClass}` : 'text-outline';
+            const indicatorClass = isActive ? `bg-${accentClass} shadow-[0_0_12px_currentColor]` : 'bg-surface-container-highest';
+            const stateDotColor = isActive ? `bg-${accentClass} animate-pulse` : 'bg-outline';
+            const stateTextStr = isMosfet ? (isActive ? 'CONDUCTION' : 'BLOCKING') : (isActive ? 'ENERGIZED' : 'OPEN CIRCUIT');
+            const stateTextColor = isActive ? 'text-on-surface' : 'text-outline';
+
+            const btnClass = isActive
+              ? `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-${accentClass} text-background font-headline-sm text-headline-sm font-bold shadow-md hover:brightness-110 active:scale-95 transition-all`
+              : `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-surface-container-high border border-surface-container-highest text-on-surface-variant font-headline-sm text-headline-sm hover:text-on-surface transition-all`;
+            const btnText = isActive ? 'ENGAGED' : 'DISENGAGED';
+
+            const cardHtml = `
+                <div class="flex flex-col p-space-md bg-surface-container rounded-lg border border-surface-container-highest shadow-sm relative overflow-hidden group">
+                  <div class="absolute top-0 right-0 w-2 h-full ${indicatorClass} transition-colors"></div>
+                  
+                  <div class="flex items-start justify-between mb-space-sm pr-3">
+                    <div class="flex flex-col">
+                      <div class="flex items-center gap-2 mb-1">
+                        <span class="font-label-caps text-[10px] ${labelColor} uppercase tracking-widest font-bold">${act.identifier} / ${activeLabel}</span>
+                        <span class="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface-variant text-[9px] font-bold">${act.channel_type}</span>
+                      </div>
+                      <span class="font-headline-sm text-headline-sm text-on-surface font-bold truncate max-w-[200px]">${act.name}</span>
+                    </div>
+                  </div>
+                  
+                  <div class="flex items-center justify-between mt-space-sm bg-surface-container-lowest p-2 rounded border border-surface-container-highest shadow-inner">
+                    <div class="flex items-center gap-2 px-1">
+                      <span class="w-2 h-2 rounded-full ${stateDotColor}"></span>
+                      <span class="font-telemetry-sm text-[11px] ${stateTextColor} font-bold tracking-wide">${stateTextStr}</span>
+                    </div>
+                    <button class="${btnClass}" data-act-id="${act.id}" data-current-state="${isActive}">${btnText}</button>
+                  </div>
+                </div>
+              `;
+
+            if (isMosfet) {
+              mosfetsContainer.insertAdjacentHTML('beforeend', cardHtml);
+            } else {
+              relaysContainer.insertAdjacentHTML('beforeend', cardHtml);
+            }
+          });
+          attachActuatorListeners();
+        } else {
+          relaysContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No Relays Provisioned</div>';
+          mosfetsContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No MOSFETs Provisioned</div>';
+        }
+      }).catch(err => console.error(err));
+    };
+
+    // --- 4. True API Actuator Toggles ---
+    const attachActuatorListeners = () => {
+      document.querySelectorAll('.dash-actuator-toggle').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const id = e.currentTarget.getAttribute('data-act-id');
+          const isCurrentlyActive = e.currentTarget.getAttribute('data-current-state') === 'true';
+          const newState = !isCurrentlyActive;
+
+          const originalText = e.currentTarget.textContent;
+          e.currentTarget.textContent = "WAIT...";
+          e.currentTarget.disabled = true;
+
+          fetch(`/api/actuators/${id}/toggle`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ current_state: newState })
+          })
+            .then(res => res.json())
+            .then(data => {
+              showToast(data.message, "success");
+              fetchActuators(); // Instantly refresh the cards
+            })
+            .catch(() => {
+              showToast("Failed to toggle hardware state.", "error");
+              e.currentTarget.textContent = originalText;
+              e.currentTarget.disabled = false;
+            });
+        });
+      });
+    };
+
+    // Initialize Everything
+    fetchAllTelemetry();
+    fetchActuators();
+
+    setInterval(fetchAllTelemetry, 4000); // Poll telemetry automatically
+
+    // Hook up universal REFRESH
+    document.getElementById("poll-btn").addEventListener("click", () => {
+      const btn = document.getElementById("poll-btn");
+      btn.classList.add("scale-95", "brightness-150");
+      setTimeout(() => btn.classList.remove("scale-95", "brightness-150"), 200);
+
+      fetchAllTelemetry();
+      fetchActuators();
+      showToast("System telemetry synchronized.", "success");
+    });
+
+  });
+
+  // --- Universal Custom Toast ---
+  function showToast(msg, type = "success") {
+    let toast = document.getElementById('dynamic-toast');
+    let toastMsg = document.getElementById('dynamic-toast-message');
+    let icon = document.getElementById('dynamic-toast-icon');
+
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'dynamic-toast';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+
+      icon = document.createElement('span');
+      icon.id = 'dynamic-toast-icon';
+      icon.className = 'material-symbols-outlined text-[20px]';
+
+      toastMsg = document.createElement('span');
+      toastMsg.id = 'dynamic-toast-message';
+      toastMsg.className = 'font-telemetry-sm text-[11px] text-on-surface font-bold tracking-wide';
+
+      toast.appendChild(icon);
+      toast.appendChild(toastMsg);
+      document.body.appendChild(toast);
+    }
+
+    if (type === "error") {
+      icon.innerText = 'warning';
+      icon.className = 'material-symbols-outlined text-error text-[20px]';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border border-error/30 shadow-[0_4px_20px_rgba(255,180,171,0.15)] rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+    } else {
+      icon.innerText = 'check_circle';
+      icon.className = 'material-symbols-outlined text-tertiary text-[20px]';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border border-surface-container shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+    }
+
+    toastMsg.innerText = msg;
+    toast.classList.remove('translate-y-10', 'opacity-0');
+    toast.classList.add('translate-y-0', 'opacity-100');
+
+    setTimeout(() => {
+      toast.classList.remove('translate-y-0', 'opacity-100');
+      toast.classList.add('translate-y-10', 'opacity-0');
+    }, 4000);
+  }
+</script>
+{% endblock %}

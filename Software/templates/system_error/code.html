@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}Error {{ error_code }}{% endblock %}
+
+{% block content %}
+<div class="flex flex-col items-center justify-center min-h-[60vh] gap-space-md relative w-full">
+    
+    <!-- Floating Theme Switcher Button (Top Right) -->
+    <button id="page-theme-toggle" class="absolute top-0 right-0 w-10 h-10 rounded-xl bg-surface-container hover:bg-surface-container-high border border-surface-container-high text-on-surface transition-colors flex items-center justify-center cursor-pointer shadow-sm group" title="Toggle Theme">
+      <span class="material-symbols-outlined text-[20px] transition-transform group-hover:scale-110" id="page-theme-icon">light_mode</span>
+    </button>
+
+    <!-- Dynamic Error Code (e.g., 404) -->
+    <h1 class="font-display-lg text-[80px] text-error font-bold tracking-tighter">
+        {{ error_code }}
+    </h1>
+    
+    <!-- Dynamic Error Message (e.g., Page Not Found) -->
+    <h2 class="font-headline-md text-headline-md text-on-surface uppercase tracking-wider">
+        {{ error_message }}
+    </h2>
+    
+    <p class="font-body-md text-body-md text-on-surface-variant text-center max-w-md">
+        The system encountered an anomaly or the requested diagnostic page could not be located on this node.
+    </p>
+    
+    <a href="/" class="mt-space-md px-space-xl py-space-sm bg-primary text-background rounded font-headline-sm hover:bg-primary-fixed-dim transition-colors shadow-md cursor-pointer font-bold">
+        RETURN TO DASHBOARD
+    </a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Handle Error Page Theme Switcher Icon State & Action
+  document.addEventListener("DOMContentLoaded", () => {
+    const pageThemeToggle = document.getElementById("page-theme-toggle");
+    const pageThemeIcon = document.getElementById("page-theme-icon");
+    const currentTheme = localStorage.getItem("theme") || "dark";
+
+    // Set correct initial icon
+    if (pageThemeIcon) {
+      pageThemeIcon.textContent = currentTheme === "dark" ? "light_mode" : "dark_mode";
+    }
+
+    // Bind click event to swap theme and reload
+    if (pageThemeToggle) {
+      pageThemeToggle.addEventListener("click", () => {
+        const newTheme = currentTheme === "dark" ? "light" : "dark";
+        localStorage.setItem("theme", newTheme);
+        window.location.reload();
+      });
+    }
+  });
+</script>
+{% endblock %}

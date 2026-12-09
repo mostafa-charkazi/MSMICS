@@ -1,0 +1,344 @@
+{% extends 'base.html' %}
+{% block title %}Actuators & Hardware{% endblock %}
+
+{% block content %}
+<div class="flex flex-col w-full pb-space-xl">
+  
+  <!-- Top Decor -->
+  <div class="relative w-full overflow-hidden">
+    <div class="absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-tertiary/10 blur-[80px] pointer-events-none"></div>
+    <div class="absolute -top-12 right-10 w-72 h-72 rounded-full bg-primary/5 blur-[80px] pointer-events-none"></div>
+  </div>
+  
+  <!-- Page Header & Stats Summary Bar -->
+  <div class="w-full flex flex-col md:flex-row md:items-end justify-between gap-space-md pt-space-md mb-space-lg">
+    <div>
+      <div class="flex items-center gap-space-xs mb-1">
+        <span class="font-label-caps text-label-caps text-primary tracking-widest uppercase">Hardware Output Stage</span>
+        <span class="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span>
+      </div>
+      <h1 class="font-display-lg text-display-lg text-primary tracking-tight font-bold">Actuator Matrix</h1>
+      <p class="font-body-md text-body-md text-on-surface-variant mt-1">Manage fixed discrete relays and PWM MOSFET channels.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-space-md">
+      <div class="flex items-center gap-space-sm bg-surface-container-low px-space-md py-space-sm rounded shadow-sm">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-tertiary shadow-[0_0_8px_rgba(101,242,181,0.8)]"></span>
+          <span class="font-telemetry-sm text-telemetry-sm text-on-surface">
+            <span class="font-bold text-tertiary">{{ actuators|selectattr('current_state', 'equalto', True)|list|length }}</span> Engaged
+          </span>
+        </div>
+        <div class="h-3 w-px bg-surface-bright"></div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-outline"></span>
+          <span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant">
+            <span class="text-on-surface font-medium">{{ actuators|list|length }}</span> Total Channels
+          </span>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded bg-surface-container border border-surface-container-highest shadow-inner">
+        <span class="material-symbols-outlined text-[16px] text-outline">lock</span>
+        <span class="font-label-caps text-[10px] text-outline font-bold tracking-widest">TOPOLOGY LOCKED</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter Strip -->
+  <div class="w-full flex items-center gap-space-xs bg-surface-container-low p-1.5 rounded-lg border border-surface-container mb-space-lg shadow-sm overflow-x-auto">
+    <button data-filter="all" class="filter-btn px-space-md py-1.5 rounded bg-surface-container-highest text-primary font-label-caps text-label-caps font-bold transition-all shadow-inner whitespace-nowrap">ALL CHANNELS</button>
+    <div class="w-px h-4 bg-outline mx-2"></div>
+    <button data-filter="relay" class="filter-btn px-space-md py-1.5 rounded text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap">DISCRETE RELAYS</button>
+    <button data-filter="mosfet" class="filter-btn px-space-md py-1.5 rounded text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap">MOSFET PWM</button>
+  </div>
+  
+  <!-- Actuators Grid -->
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-space-md mb-space-xl" id="actuators-grid">
+    
+    {% for act in actuators %}
+      {% set is_mosfet = (act.channel_type == 'MOSFET') %}
+      {% set is_active = act.current_state %}
+      {% set accent_class = 'primary' if is_mosfet else 'tertiary' %}
+      
+      {% set state_dot = 'bg-' ~ accent_class ~ ' animate-pulse' if is_active else 'bg-outline' %}
+      {% set state_text = ('CONDUCTION' if is_active else 'BLOCKING') if is_mosfet else ('ENERGIZED' if is_active else 'OPEN CIRCUIT') %}
+      {% set state_text_color = 'text-on-surface' if is_active else 'text-outline' %}
+      
+      <div class="actuator-node flex flex-col justify-between p-space-md bg-surface-container rounded-lg shadow-sm relative overflow-hidden group hover:bg-surface-container-high transition-all border border-surface-container-highest" data-type="{{ act.channel_type|lower }}">
+        
+        <!-- Hardware Indicator Strip -->
+        {% if is_active %}
+          <div class="absolute top-0 right-0 w-2 h-full bg-{{ accent_class }} shadow-[0_0_12px_currentColor]"></div>
+        {% else %}
+          <div class="absolute top-0 right-0 w-2 h-full bg-surface-bright"></div>
+        {% endif %}
+        
+        <!-- Header -->
+        <div class="flex items-start justify-between mb-space-md pr-3">
+          <div class="flex flex-col">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="font-label-caps text-label-caps {% if is_active %}text-{{ accent_class }}{% else %}text-outline{% endif %} uppercase tracking-widest font-bold">{{ act.identifier }}</span>
+              <span class="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface-variant text-[9px] font-bold">{{ act.channel_type }}</span>
+            </div>
+            <span class="font-headline-sm text-headline-sm text-on-surface font-bold truncate">{{ act.name }}</span>
+          </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="flex flex-col gap-space-sm mt-auto relative z-10">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-space-xs">
+              <span class="w-2 h-2 rounded-full {{ state_dot }}"></span>
+              <span class="font-telemetry-sm text-telemetry-sm {{ state_text_color }}">{{ state_text }}</span>
+            </div>
+            
+            <button class="toggle-actuator-btn cursor-pointer px-space-md py-space-xs rounded font-headline-sm text-headline-sm shadow-sm font-bold transition-all {% if is_active %}bg-{{ accent_class }} text-background hover:brightness-110{% else %}bg-surface-container-highest text-on-surface-variant hover:text-on-surface{% endif %}" data-act-id="{{ act.id }}" data-current-state="{{ 'true' if is_active else 'false' }}">
+              {{ 'ENGAGED' if is_active else 'DISENGAGED' }}
+            </button>
+          </div>
+          
+          <div class="flex items-center justify-end gap-1 pt-space-sm border-t border-surface-container-highest mt-1">
+            <button class="w-8 h-8 rounded hover:bg-surface-bright flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors edit-actuator-btn" 
+              data-act-id="{{ act.id }}" data-identifier="{{ act.identifier }}" data-name="{{ act.name }}" data-type="{{ act.channel_type }}" title="Configure Channel">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+
+  </div>
+
+  <!-- Modal Component: Edit Form Only -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4 transition-opacity">
+    <div class="bg-surface-container-low border border-surface-container rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col">
+      <div class="flex items-center justify-between p-space-md border-b border-surface-container">
+        <div class="flex items-center gap-space-sm">
+          <span class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-primary">
+            <span class="material-symbols-outlined text-[20px]">tune</span>
+          </span>
+          <h3 class="font-headline-md text-headline-md text-on-surface font-bold">Configure Channel</h3>
+        </div>
+        <button id="close-edit-modal" class="text-on-surface-variant hover:text-error transition-colors">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+
+      <form id="actuator-form" class="p-space-md flex flex-col gap-space-md">
+        <input type="hidden" id="modal-actuator-id" value="">
+        
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label class="block font-label-caps text-label-caps text-on-surface-variant">HARDWARE IDENTIFIER</label>
+            <span class="material-symbols-outlined text-[14px] text-outline" title="Locked by system architecture">lock</span>
+          </div>
+          <input id="modal-identifier" readonly class="w-full bg-surface-container-highest text-on-surface-variant font-body-md px-space-sm py-2 rounded focus:outline-none border border-transparent shadow-inner cursor-not-allowed opacity-70" type="text">
+        </div>
+        
+        <div>
+          <label class="block font-label-caps text-label-caps text-primary mb-1">LOGICAL NAME</label>
+          <input id="modal-name" required class="w-full bg-surface-container-lowest text-on-surface font-body-md px-space-sm py-2 rounded focus:outline-none focus:border-primary/50 border border-transparent shadow-inner transition-colors" placeholder="e.g. Main Cooling Fan" type="text">
+        </div>
+        
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label class="block font-label-caps text-label-caps text-on-surface-variant">CHANNEL TOPOLOGY</label>
+            <span class="material-symbols-outlined text-[14px] text-outline" title="Locked by system architecture">lock</span>
+          </div>
+          <div class="flex gap-space-sm bg-surface-container-highest p-2 rounded border border-transparent shadow-inner opacity-70 cursor-not-allowed">
+            <label class="flex items-center gap-2 flex-1 justify-center py-1">
+              <input type="radio" name="channel_type" value="RELAY" disabled class="accent-primary w-4 h-4">
+              <span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant">DISCRETE RELAY</span>
+            </label>
+            <label class="flex items-center gap-2 flex-1 justify-center py-1 border-l border-surface-container-highest">
+              <input type="radio" name="channel_type" value="MOSFET" disabled class="accent-primary w-4 h-4">
+              <span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant">PWM MOSFET</span>
+            </label>
+          </div>
+        </div>
+        
+        <div class="flex items-center justify-end gap-space-sm pt-space-sm mt-space-xs border-t border-surface-container">
+          <button type="button" id="cancel-edit-modal" class="px-space-md py-2 rounded text-on-surface-variant hover:bg-surface-container transition-colors font-headline-sm text-headline-sm">Cancel</button>
+          <button type="submit" id="save-actuator-btn" class="px-space-md py-2 rounded bg-primary text-background font-headline-sm text-headline-sm font-bold shadow-md hover:shadow-[0_0_12px_rgba(0,240,255,0.4)] transition-all flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px]">save</span>
+            <span>Update Setup</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    
+    // --- 1. Filter Logic ---
+    const filterBtns = document.querySelectorAll('.filter-btn');
+    const actuatorCards = document.querySelectorAll('.actuator-node');
+
+    filterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        filterBtns.forEach(b => {
+          b.classList.remove('bg-surface-container-highest', 'text-primary', 'shadow-inner');
+          b.classList.add('text-on-surface-variant');
+        });
+        btn.classList.add('bg-surface-container-highest', 'text-primary', 'shadow-inner');
+        btn.classList.remove('text-on-surface-variant');
+        
+        const filter = btn.getAttribute('data-filter');
+        actuatorCards.forEach(card => {
+          if (filter === 'all' || card.getAttribute('data-type') === filter) {
+            card.style.display = 'flex';
+          } else {
+            card.style.display = 'none';
+          }
+        });
+      });
+    });
+
+    // --- 2. Live State Toggle (AJAX) ---
+    document.querySelectorAll('.toggle-actuator-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const id = e.currentTarget.getAttribute('data-act-id');
+        const isCurrentlyActive = e.currentTarget.getAttribute('data-current-state') === 'true';
+        const newState = !isCurrentlyActive; 
+        
+        const originalText = e.currentTarget.textContent;
+        e.currentTarget.textContent = "WAIT...";
+        e.currentTarget.disabled = true;
+
+        fetch(`/api/actuators/${id}/toggle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_state: newState })
+        })
+        .then(res => res.json())
+        .then(data => {
+          showToast(data.message, "success");
+          setTimeout(() => window.location.reload(), 400); 
+        })
+        .catch(() => {
+          showToast("Failed to toggle state.", "error");
+          e.currentTarget.textContent = originalText;
+          e.currentTarget.disabled = false;
+        });
+      });
+    });
+
+    // --- 3. Modal Form Logic (Edit Only) ---
+    const modal = document.getElementById('edit-modal');
+    const form = document.getElementById('actuator-form');
+
+    const closeModal = () => modal.classList.add('hidden');
+    document.getElementById('close-edit-modal').addEventListener('click', closeModal);
+    document.getElementById('cancel-edit-modal').addEventListener('click', closeModal);
+
+    document.querySelectorAll('.edit-actuator-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const b = e.currentTarget;
+        
+        document.getElementById('modal-actuator-id').value = b.getAttribute('data-act-id');
+        document.getElementById('modal-identifier').value = b.getAttribute('data-identifier');
+        document.getElementById('modal-name').value = b.getAttribute('data-name');
+        
+        const radios = document.getElementsByName('channel_type');
+        for(let i=0; i<radios.length; i++) {
+          if(b.getAttribute('data-type') === radios[i].value) radios[i].checked = true;
+        }
+        
+        modal.classList.remove('hidden');
+        setTimeout(() => { document.getElementById('modal-name').focus(); }, 100);
+      });
+    });
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const idVal = document.getElementById('modal-actuator-id').value;
+      const endpoint = `/api/actuators/${idVal}/edit`;
+      
+      const btn = document.getElementById('save-actuator-btn');
+      const originalText = btn.innerHTML;
+      btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[18px]">sync</span><span>Updating...</span>';
+      btn.disabled = true;
+
+      const payload = {
+        identifier: document.getElementById('modal-identifier').value,
+        name: document.getElementById('modal-name').value,
+        channel_type: document.querySelector('input[name="channel_type"]:checked').value
+      };
+
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      .then(res => res.json().then(data => ({ status: res.status, body: data })))
+      .then(result => {
+        if (result.status === 409) {
+          showToast(result.body.message, "error");
+          btn.innerHTML = originalText;
+          btn.disabled = false;
+        } else if (result.status === 200) {
+          closeModal();
+          showToast(result.body.message, "success");
+          setTimeout(() => window.location.reload(), 600);
+        } else {
+          throw new Error("Unexpected error");
+        }
+      })
+      .catch(() => {
+        showToast("Server connection failed.", "error");
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+      });
+    });
+
+  });
+
+  // --- Beautiful Dynamic Toast ---
+  function showToast(msg, type="success") {
+    let toast = document.getElementById('dynamic-toast');
+    let toastMsg = document.getElementById('dynamic-toast-message');
+    let icon = document.getElementById('dynamic-toast-icon');
+
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'dynamic-toast';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+      
+      icon = document.createElement('span');
+      icon.id = 'dynamic-toast-icon';
+      icon.className = 'material-symbols-outlined text-[20px]';
+      
+      toastMsg = document.createElement('span');
+      toastMsg.id = 'dynamic-toast-message';
+      toastMsg.className = 'font-telemetry-sm text-telemetry-sm text-on-surface font-semibold tracking-wide';
+      
+      toast.appendChild(icon);
+      toast.appendChild(toastMsg);
+      document.body.appendChild(toast);
+    }
+
+    if (type === "error") {
+      icon.innerText = 'warning';
+      icon.className = 'material-symbols-outlined text-error text-[20px]';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border border-error/30 shadow-[0_4px_20px_rgba(255,180,171,0.15)] rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+    } else {
+      icon.innerText = 'check_circle';
+      icon.className = 'material-symbols-outlined text-tertiary text-[20px]';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border border-surface-container shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+    }
+
+    toastMsg.innerText = msg;
+    toast.classList.remove('translate-y-10', 'opacity-0');
+    toast.classList.add('translate-y-0', 'opacity-100');
+
+    setTimeout(() => {
+      toast.classList.remove('translate-y-0', 'opacity-100');
+      toast.classList.add('translate-y-10', 'opacity-0');
+    }, 4000);
+  }
+</script>
+{% endblock %}

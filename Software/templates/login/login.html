@@ -1,0 +1,163 @@
+{% extends 'base.html' %}
+{% block title %}Login{% endblock %}
+{% block content %}
+<div class="flex flex-col w-full min-h-[calc(100vh-5rem)] items-center justify-center py-space-xl px-space-md relative">
+  
+  <!-- Main Split Card Container -->
+  <div class="flex flex-col md:flex-row w-full max-w-[960px] bg-surface-container-lowest rounded-xl shadow-2xl overflow-hidden border border-surface-container">
+    
+    <!-- Left Column: Hardware Showcase (Image in Background) -->
+    <div class="hidden md:flex md:w-1/2 relative p-space-xl flex-col items-center justify-center bg-surface-container-low overflow-hidden">
+      
+      <!-- Contrast Backing Card for Light Mode Visibility -->
+      <div class="absolute inset-8 rounded-2xl bg-surface-container-lowest/60 dark:bg-transparent border border-outline-variant/20 pointer-events-none"></div>
+
+      <!-- Background Image (Scaled up and shifted left) -->
+      <div class="absolute inset-0 bg-no-repeat opacity-80 dark:opacity-60 mix-blend-multiply dark:mix-blend-screen" 
+           style="background-image: url('{{ url_for('static', filename='img/esp32.png') }}'); background-position: 31% 50%; background-size: 210%;">
+      </div>
+
+      <!-- Precise Top-Left Radial Glow & Bottom Gradient for Badge Legibility -->
+      <div class="absolute inset-0 bg-[radial-gradient(circle_at_0%_0%,_rgba(var(--color-primary),0.15)_0%,_transparent_60%)] pointer-events-none"></div>
+      <div class="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-surface-container-lowest/90 via-transparent to-transparent pointer-events-none"></div>
+      
+      <!-- Hardware Specs Badge -->
+      <div class="relative z-10 mt-auto bg-surface-container-lowest/80 backdrop-blur-md border border-surface-container rounded p-space-md flex flex-col items-center justify-center text-center w-full shadow-lg">
+        <span class="font-label-caps text-label-caps text-on-surface uppercase tracking-widest mb-1">HARDWARE NODE 04-BETA</span>
+        <span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant">ESP32-C3 Dual PORT • 2.4GHz Wi-Fi / BLE 5.0</span>
+      </div>
+    </div>
+
+    <!-- Right Column: Authentication Form -->
+    <div class="w-full md:w-1/2 p-10 flex flex-col gap-8 bg-surface-container-lowest relative z-10">
+      
+      <!-- Top Branding with Integrated Theme Toggle -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-space-sm">
+          <!-- Light Cyan Bolt Icon Box -->
+          <div class="w-8 h-8 rounded bg-primary-container flex items-center justify-center text-on-primary-container">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">bolt</span>
+          </div>
+          <div>
+            <span class="font-headline-md text-headline-md tracking-tight text-on-surface block leading-none">VoltPulse</span>
+            <span class="font-label-caps text-label-caps text-on-surface-variant tracking-widest uppercase">TELEMETRY SYSTEM</span>
+          </div>
+        </div>
+        
+        <!-- Theme Toggle Button replacing SECURE-V4 -->
+        <button id="page-theme-toggle" class="w-9 h-9 rounded-lg bg-surface-container hover:bg-surface-container-high border border-surface-container-high text-on-surface transition-colors flex items-center justify-center cursor-pointer shadow-sm group" title="Toggle Theme">
+          <span class="material-symbols-outlined text-[18px] transition-transform group-hover:scale-110" id="page-theme-icon">light_mode</span>
+        </button>
+      </div>
+      
+      <!-- Titles -->
+      <div class="flex flex-col gap-2">
+        <h1 class="font-display-sm text-display-sm text-on-surface tracking-tight">Workstation Access</h1>
+        <p class="font-body-md text-body-md text-on-surface-variant">Authenticate to connect with real-time laboratory instrumentation.</p>
+      </div>
+
+      <!-- Flash Error Messages -->
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="bg-error-container/20 border border-error/50 text-error px-4 py-2 rounded flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px]">warning</span>
+              <span class="font-telemetry-sm text-sm">{{ message }}</span>
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <!-- Form -->
+      <form method="POST" action="{{ url_for('login.login_overview') }}" class="flex flex-col gap-6">
+        
+        <!-- Username Input -->
+        <div class="flex flex-col gap-2">
+          <label class="font-label-caps text-label-caps text-on-surface-variant flex items-center justify-between" for="identity">
+            <span>USERNAME / LAB EMAIL</span>
+          </label>
+          <div class="relative flex items-center">
+            <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/50 pointer-events-none text-[18px]">badge</span>
+            <input name="identity" id="identity" class="w-full bg-surface-container-low text-on-surface font-telemetry-sm text-telemetry-sm pl-10 pr-3 py-3 rounded outline-none border border-transparent focus:border-primary/50 transition-colors placeholder:text-on-surface-variant/30" placeholder="operator@lab.volt.internal" required="" type="text">
+          </div>
+        </div>
+        
+        <!-- Password Input -->
+        <div class="flex flex-col gap-2">
+          <label class="font-label-caps text-label-caps text-on-surface-variant flex items-center justify-between" for="passcode">
+            <span>PASSWORD</span>
+          </label>
+          <div class="relative flex items-center">
+            <span class="material-symbols-outlined absolute left-3 text-on-surface-variant/50 pointer-events-none text-[18px]">lock</span>
+            <input name="passcode" id="passcode" class="w-full bg-surface-container-low text-on-surface font-telemetry-sm text-telemetry-sm pl-10 pr-10 py-3 rounded outline-none border border-transparent focus:border-primary/50 transition-colors placeholder:text-on-surface-variant/30 tracking-widest" placeholder="••••••••••••" required="" type="password">
+            <button aria-label="Toggle password visibility" class="absolute right-2.5 p-1 text-on-surface-variant/50 hover:text-on-surface transition-colors flex items-center justify-center rounded" id="toggle-btn" onclick="toggleVisibility()" type="button">
+              <span class="material-symbols-outlined text-[18px]" id="toggle-icon">visibility</span>
+            </button>
+          </div>
+        </div>
+        
+        <!-- Remember Me Checkbox -->
+        <div class="flex items-center justify-between pt-1">
+          <label class="flex items-center gap-3 cursor-pointer select-none group">
+            <input name="persist" id="persist" class="sr-only peer" type="checkbox">
+            <div class="w-4 h-4 rounded-sm bg-surface-container border border-surface-container-highest peer-checked:bg-primary-container peer-checked:border-primary-container flex items-center justify-center transition-colors">
+              <span class="material-symbols-outlined text-[12px] text-on-primary-container opacity-0 peer-checked:opacity-100 transition-opacity font-bold">check</span>
+            </div>
+            <span class="font-body-sm text-body-sm text-on-surface-variant group-hover:text-on-surface transition-colors">Remember this workstation</span>
+          </label>
+        </div>
+        
+        <!-- Solid Light Cyan Button -->
+        <button class="w-full mt-2 py-3.5 px-space-md rounded bg-primary-container hover:bg-primary text-on-primary-container font-headline-sm text-headline-sm transition-colors flex items-center justify-center gap-2 group" type="submit">
+          <span>Sign In to Console</span>
+          <span class="material-symbols-outlined text-[18px] group-hover:translate-x-1 transition-transform">arrow_forward</span>
+        </button>
+      </form>
+      
+      <!-- Bottom Status Indicator -->
+      <div class="mt-auto pt-4 flex items-center justify-center gap-2">
+        <span class="w-1.5 h-1.5 rounded-full bg-surface-bright"></span>
+        <span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant tracking-tight">System Core Online</span>
+      </div>
+      
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function toggleVisibility() {
+    const input = document.getElementById('passcode');
+    const icon = document.getElementById('toggle-icon');
+    if (!input || !icon) return;
+
+    if (input.type === 'password') {
+      input.type = 'text';
+      icon.textContent = 'visibility_off';
+    } else {
+      input.type = 'password';
+      icon.textContent = 'visibility';
+    }
+  }
+
+  // Handle Login Page Theme Switcher Icon State & Action
+  document.addEventListener("DOMContentLoaded", () => {
+    const pageThemeToggle = document.getElementById("page-theme-toggle");
+    const pageThemeIcon = document.getElementById("page-theme-icon");
+    const currentTheme = localStorage.getItem("theme") || "dark";
+
+    if (pageThemeIcon) {
+      pageThemeIcon.textContent = currentTheme === "dark" ? "light_mode" : "dark_mode";
+    }
+
+    if (pageThemeToggle) {
+      pageThemeToggle.addEventListener("click", () => {
+        const newTheme = currentTheme === "dark" ? "light" : "dark";
+        localStorage.setItem("theme", newTheme);
+        window.location.reload();
+      });
+    }
+  });
+</script>
+{% endblock %}

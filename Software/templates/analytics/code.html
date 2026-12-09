@@ -1,0 +1,252 @@
+{% extends 'base.html' %}
+{% block title %}Analytics & Trends{% endblock %}
+
+{% block content %}
+<div class="relative w-full pb-space-xl overflow-hidden">
+  <!-- Ambient Decor -->
+  <div class="absolute -top-32 left-1/4 w-[600px] h-[600px] rounded-full bg-primary/5 blur-[120px] pointer-events-none"></div>
+  
+  <div class="w-full flex flex-col gap-space-lg relative z-10">
+    
+    <!-- Header -->
+    <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md pt-space-md pb-space-sm border-b border-surface-container-high">
+      <div class="flex flex-col gap-space-xs">
+        <div class="flex items-center gap-space-xs mb-1">
+          <span class="font-label-caps text-label-caps text-primary tracking-[0.2em] uppercase">Historical Telemetry // Plotter</span>
+          <span class="h-1.5 w-1.5 rounded-full bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]"></span>
+        </div>
+        <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-bold">Analytics & Trends</h1>
+        <p class="font-body-md text-body-md text-on-surface-variant max-w-2xl mt-1">
+          Interactive time-series visualization. Scroll to zoom, click and drag to select timeframes.
+        </p>
+      </div>
+    </div>
+
+    <!-- Advanced Controls Container -->
+    <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-space-md bg-surface-container-low p-space-md rounded-xl border border-surface-container shadow-sm">
+      
+      <!-- Sensor Selector (Spans 3 cols) -->
+      <div class="flex flex-col md:col-span-3 gap-1">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Target Sensor</label>
+        <select id="sensorSelector" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+          <option value="" disabled selected>Select sensor...</option>
+          {% for sensor in sensors %}
+            <option value="{{ sensor.identifier }}">{{ sensor.name }} ({{ sensor.identifier }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Start Time (Spans 2 cols) -->
+      <div class="flex flex-col md:col-span-2 gap-1">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Start Time</label>
+        <input type="datetime-local" id="startTime" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+      </div>
+
+      <!-- End Time (Spans 2 cols) -->
+      <div class="flex flex-col md:col-span-2 gap-1">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">End Time</label>
+        <input type="datetime-local" id="endTime" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+      </div>
+
+      <!-- Sample Limit Selector (Spans 2 cols) -->
+      <div class="flex flex-col md:col-span-2 gap-1">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Max Limit</label>
+        <select id="limitSelector" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+          <option value="50">50 pts</option>
+          <option value="100" selected>100 pts</option>
+          <option value="500">500 pts</option>
+          <option value="1000">1000 pts</option>
+          <option value="2000">2000 pts</option>
+        </select>
+      </div>
+      
+      <!-- Clear/Refresh Button (Spans 1 col) -->
+      <div class="flex items-end md:col-span-1 h-full">
+        <button onclick="resetFilters()" class="flex items-center justify-center bg-surface-container-highest hover:bg-error/20 hover:text-error text-on-surface border border-surface-container-highest rounded-lg transition-colors font-bold w-full h-[38px] mt-[18px]" title="Clear Filters">
+          <span class="material-symbols-outlined text-[20px]">filter_alt_off</span>
+        </button>
+      </div>
+
+      <!-- Reset Zoom Button (Spans 2 col) -->
+      <div class="flex items-end md:col-span-2 h-full">
+        <button onclick="resetChartZoom()" class="flex items-center justify-center gap-2 bg-surface-container-highest hover:bg-primary/20 hover:text-primary text-on-surface border border-surface-container-highest rounded-lg transition-colors font-bold w-full h-[38px] mt-[18px]" title="Reset Zoom">
+          <span class="material-symbols-outlined text-[18px]">zoom_out_map</span> Zoom
+        </button>
+      </div>
+
+    </div>
+
+    <!-- Chart Canvas Container -->
+    <div class="w-full bg-surface-container-lowest border border-surface-container rounded-xl shadow-xl p-space-lg h-[500px] flex items-center justify-center relative overflow-hidden">
+      <div id="loadingOverlay" class="absolute inset-0 bg-background/50 backdrop-blur-sm z-20 flex flex-col items-center justify-center hidden rounded-xl">
+        <span class="material-symbols-outlined text-primary text-4xl animate-spin mb-2">sync</span>
+        <span class="text-primary font-telemetry-sm font-bold tracking-wider">FETCHING ARCHIVE...</span>
+      </div>
+      
+      <canvas id="telemetryChart" class="w-full h-full cursor-crosshair"></canvas>
+    </div>
+
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/chart.js') }}"></script>
+<script src="{{ url_for('static', filename='js/hammer.js') }}"></script>
+<script src="{{ url_for('static', filename='js/chartjs-plugin-zoom.min.js') }}"></script>
+
+<script>
+  let telemetryChart = null;
+  
+  function resetFilters() {
+    document.getElementById('startTime').value = '';
+    document.getElementById('endTime').value = '';
+    document.getElementById('limitSelector').value = '100';
+    fetchChartData();
+  }
+
+  function resetChartZoom() {
+    if (telemetryChart) {
+      telemetryChart.resetZoom();
+    }
+  }
+
+  function fetchChartData() {
+    const sensorId = document.getElementById('sensorSelector').value;
+    const limit = document.getElementById('limitSelector').value;
+    const startTime = document.getElementById('startTime').value;
+    const endTime = document.getElementById('endTime').value;
+    
+    if (!sensorId) return;
+
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+
+    let apiUrl = `/api/history/${sensorId}?limit=${limit}`;
+    if (startTime) apiUrl += `&start=${startTime}:00`;
+    if (endTime) apiUrl += `&end=${endTime}:00`;
+
+    fetch(apiUrl)
+      .then(response => response.json())
+      .then(data => {
+        document.getElementById('loadingOverlay').classList.add('hidden');
+        
+        if (data.status === 'success') {
+          renderChart(data.timestamps, data.values, `${data.sensor_name} (${data.unit})`);
+        } else {
+          console.error("API Error:", data.message);
+          alert("Failed to load historical data: " + data.message);
+        }
+      })
+      .catch(error => {
+        document.getElementById('loadingOverlay').classList.add('hidden');
+        console.error("Network Error:", error);
+      });
+  }
+
+  function renderChart(labels, dataPoints, datasetLabel) {
+    const ctx = document.getElementById('telemetryChart').getContext('2d');
+
+    Chart.defaults.color = '#8A9296'; 
+    Chart.defaults.font.family = '"JetBrains Mono", monospace';
+
+    if (telemetryChart) {
+      telemetryChart.destroy();
+    }
+
+    const gradient = ctx.createLinearGradient(0, 0, 0, 400);
+    gradient.addColorStop(0, 'rgba(0, 240, 255, 0.5)'); 
+    gradient.addColorStop(1, 'rgba(0, 240, 255, 0.0)');
+
+    telemetryChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: datasetLabel,
+          data: dataPoints,
+          borderColor: '#00F0FF', 
+          backgroundColor: gradient,
+          borderWidth: 2,
+          pointBackgroundColor: '#121212',
+          pointBorderColor: '#00F0FF',
+          pointBorderWidth: 1,
+          pointRadius: 1,
+          pointHoverRadius: 5,
+          fill: true,
+          tension: 0.3 
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: true, position: 'top' },
+          tooltip: {
+            mode: 'index',
+            intersect: false,
+            backgroundColor: 'rgba(30, 31, 34, 0.9)',
+            titleColor: '#00F0FF',
+            bodyColor: '#E2E2E2',
+            borderColor: '#3F4448',
+            borderWidth: 1
+          },
+          zoom: {
+            pan: {
+              enabled: true,
+              mode: 'x', // Allow panning horizontally
+              modifierKey: 'ctrl', // Hold Ctrl (or Cmd) to pan
+            },
+            zoom: {
+              wheel: {
+                enabled: true, // Zoom with mouse wheel
+                speed: 0.1
+              },
+              drag: {
+                enabled: true, // Click and drag to draw a box and zoom into that timeframe
+                backgroundColor: 'rgba(0, 240, 255, 0.2)',
+                borderColor: '#00F0FF',
+                borderWidth: 1
+              },
+              pinch: {
+                enabled: true // Zoom with two fingers on trackpad/mobile
+              },
+              mode: 'x', // Restrict zoom to the timeline axis
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: '#2A2D31', drawBorder: false },
+            ticks: { maxTicksLimit: 10 }
+          },
+          y: {
+            grid: { color: '#2A2D31', drawBorder: false },
+            beginAtZero: false
+          }
+        },
+        interaction: { mode: 'nearest', axis: 'x', intersect: false }
+      }
+    });
+  }
+  window.addEventListener('DOMContentLoaded', () => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const targetSensor = urlParams.get('sensor');
+    const targetLimit = urlParams.get('limit');
+
+    if (targetSensor) {
+      const sensorSelect = document.getElementById('sensorSelector');
+      // Ensure the requested sensor actually exists in the dropdown
+      if (Array.from(sensorSelect.options).some(opt => opt.value === targetSensor)) {
+        sensorSelect.value = targetSensor;
+      }
+    }
+    
+    if (targetLimit) {
+      document.getElementById('limitSelector').value = targetLimit;
+    }
+
+    // Auto-fetch if a sensor is selected
+    if (document.getElementById('sensorSelector').value) {
+      fetchChartData();
+    }
+  });
+</script>
+{% endblock %}
