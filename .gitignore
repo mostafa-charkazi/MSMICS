@@ -11,7 +11,8 @@ instance/*
 !instance/.gitignore
 .webassets-cache
 .env
-.pio
+.pio/
+.vscode/
 
 ### Flask.Python Stack ###
 # Byte-compiled / optimized / DLL files
@@ -32,6 +33,7 @@ eggs/
 .eggs/
 lib/
 lib64/
+!Firmware/lib/
 parts/
 sdist/
 var/
