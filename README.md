@@ -44,4 +44,3 @@ The project aims to design and implement a multi-sensor platform for monitoring,
 - **Relay Driver Simulation:** [`Simulation/Actuators/RELAY_Driver.pdsprj`](Simulation/Actuators/RELAY_Driver.pdsprj) (Proteus Design Suite)
 - **LM2596-5.0 Buck Converter Simulation:** [`Simulation/Power/LM2596_Simulation.asc`](Simulation/Power/LM2596_Simulation.asc) (LTspice)
 - **Complete Power Stage Simulation (LM2596-5.0 & AMS1117-3.3):** [`Simulation/Power/LM2596_AMS1117_Simulation.asc`](Simulation/Power/LM2596_AMS1117_Simulation.asc) (LTspice)
-```[cite: 4]
