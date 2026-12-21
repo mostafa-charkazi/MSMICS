@@ -18,6 +18,8 @@ bool RELAY_1_STATUS  = false;
 bool RELAY_2_STATUS  = false;
 bool MOSFET_1_STATUS = false;
 bool MOSFET_2_STATUS = false;
+int MOSFET_1_DUTY = 100; // 0-100 %
+int MOSFET_2_DUTY = 100; // 0-100 %
 
 struct SensorConfig {
     String id;
@@ -54,7 +56,7 @@ void handleMQTT();
 void mqttCallback(char *topic, byte *payload, unsigned int length);
 void handleSensorConfiguration(JsonDocument &doc);
 void handleActuatorCommand(JsonDocument &doc);
-bool setActuatorState(const String &actuatorId, bool state);
+bool setActuatorState(const String &actuatorId, bool state, int duty = -1);
 void publishTelemetry();
 
 void setupStatusLED() {
@@ -105,38 +107,60 @@ void handleStatusLED() {
     }
 }
 
+static void writeMosfetPwm(uint8_t pin, uint8_t channel, bool enabled, int dutyPercent) {
+    int clamped = constrain(dutyPercent, 0, 100);
+    uint32_t raw = enabled ? (uint32_t)((clamped * 255 + 50) / 100) : 0;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcWrite(pin, raw);
+#else
+    ledcWrite(channel, raw);
+#endif
+}
+
 void setupActuators() {
     pinMode(RELAY_1_PIN, OUTPUT);
     pinMode(RELAY_2_PIN, OUTPUT);
-    pinMode(MOSFET_1_PIN, OUTPUT);
-    pinMode(MOSFET_2_PIN, OUTPUT);
+
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcAttach(MOSFET_1_PIN, MOSFET_PWM_FREQ, MOSFET_PWM_RES);
+    ledcAttach(MOSFET_2_PIN, MOSFET_PWM_FREQ, MOSFET_PWM_RES);
+#else
+    ledcSetup(MOSFET_1_PWM_CH, MOSFET_PWM_FREQ, MOSFET_PWM_RES);
+    ledcAttachPin(MOSFET_1_PIN, MOSFET_1_PWM_CH);
+    ledcSetup(MOSFET_2_PWM_CH, MOSFET_PWM_FREQ, MOSFET_PWM_RES);
+    ledcAttachPin(MOSFET_2_PIN, MOSFET_2_PWM_CH);
+#endif
 
     RELAY_1_STATUS  = false;
     RELAY_2_STATUS  = false;
     MOSFET_1_STATUS = false;
     MOSFET_2_STATUS = false;
+    MOSFET_1_DUTY   = 100;
+    MOSFET_2_DUTY   = 100;
 
     applyActuators();
-    Serial.println("Actuators Initialized!");
+    Serial.println("Actuators Initialized (200Hz PWM on MOSFETs)!");
 }
 
 void applyActuators() {
-    // MOSFET: Active HIGH, RELAY: Active LOW (perfboard test module)
-    digitalWrite(MOSFET_1_PIN, MOSFET_1_STATUS ? HIGH : LOW);
-    digitalWrite(MOSFET_2_PIN, MOSFET_2_STATUS ? HIGH : LOW);
+    // MOSFET: Active HIGH PWM @ 200Hz, RELAY: Active LOW (perfboard test module)
+    writeMosfetPwm(MOSFET_1_PIN, MOSFET_1_PWM_CH, MOSFET_1_STATUS, MOSFET_1_DUTY);
+    writeMosfetPwm(MOSFET_2_PIN, MOSFET_2_PWM_CH, MOSFET_2_STATUS, MOSFET_2_DUTY);
     digitalWrite(RELAY_1_PIN, RELAY_1_STATUS ? LOW : HIGH);
     digitalWrite(RELAY_2_PIN, RELAY_2_STATUS ? LOW : HIGH);
 }
 
-bool setActuatorState(const String &actuatorId, bool state) {
+bool setActuatorState(const String &actuatorId, bool state, int duty) {
     if (actuatorId == "RELAY_1") {
         RELAY_1_STATUS = state;
     } else if (actuatorId == "RELAY_2") {
         RELAY_2_STATUS = state;
     } else if (actuatorId == "MOSFET_1") {
-        MOSFET_1_STATUS = state;
+        if (duty >= 0) MOSFET_1_DUTY = constrain(duty, 0, 100);
+        MOSFET_1_STATUS = state && (MOSFET_1_DUTY > 0);
     } else if (actuatorId == "MOSFET_2") {
-        MOSFET_2_STATUS = state;
+        if (duty >= 0) MOSFET_2_DUTY = constrain(duty, 0, 100);
+        MOSFET_2_STATUS = state && (MOSFET_2_DUTY > 0);
     } else {
         return false;
     }
@@ -301,8 +325,9 @@ void handleSensorConfiguration(JsonDocument &doc) {
             }
 
             int targetState = actuator["state"].as<int>();
+            int targetDuty  = actuator["duty"].is<int>() ? actuator["duty"].as<int>() : -1;
             if ((targetState != 0 && targetState != 1) ||
-                !setActuatorState(actuator["id"].as<String>(), targetState == 1)) {
+                !setActuatorState(actuator["id"].as<String>(), targetState == 1, targetDuty)) {
                 Serial.println("Unsupported Actuator Configuration!");
             }
         }
@@ -320,6 +345,7 @@ void handleActuatorCommand(JsonDocument &doc) {
 
     String actuator_id = doc["id"].as<String>();
     int target_state = doc["state"].as<int>();
+    int target_duty  = doc["duty"].is<int>() ? doc["duty"].as<int>() : -1;
 
     if (target_state != 0 && target_state != 1) {
         Serial.println("Invalid Actuator State!");
@@ -327,9 +353,10 @@ void handleActuatorCommand(JsonDocument &doc) {
     }
 
     bool state = (target_state == 1);
-    Serial.printf("Automation Command -> ID: %s | State: %d\n", actuator_id.c_str(), target_state);
+    Serial.printf("Actuator Command -> ID: %s | State: %d | Duty: %d%%\n",
+                  actuator_id.c_str(), target_state, target_duty);
 
-    if (!setActuatorState(actuator_id, state)) {
+    if (!setActuatorState(actuator_id, state, target_duty)) {
         Serial.printf("Unknown Actuator ID: %s\n", actuator_id.c_str());
         return;
     }
