@@ -1,9 +1,7 @@
 
 #include "sensors.h"
 #include <Wire.h>
-
-#define I2C_SDA 8
-#define I2C_SCL 7
+#include "config.h"
 
 void setupSensors() {
     Wire.begin(I2C_SDA, I2C_SCL);
