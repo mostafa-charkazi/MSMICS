@@ -2,6 +2,8 @@
 # Edit at https://www.toptal.com/developers/gitignore?templates=python,flask
 
 Software/config.py
+Firmware/include/secrets.h
+
 *.db
 *.sqlite
 *.sqlite3
@@ -13,6 +15,11 @@ instance/*
 .env
 .pio/
 .vscode/
+
+Hardware/PCB/.history/
+Hardware/PCB/MSMICS-backups/
+Hardware/PCB/MSMICS.kicad_prl
+Software/migrations/
 
 ### Flask.Python Stack ###
 # Byte-compiled / optimized / DLL files
