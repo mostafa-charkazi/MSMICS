@@ -36,31 +36,35 @@ class Actuator(db.Model):
     channel_type = db.Column(db.String(20), nullable=False)            # "RELAY", "MOSFET"
     current_state = db.Column(db.Boolean, default=False)               # True = ON, False = OFF
     pwm_duty = db.Column(db.Integer, default=100, server_default='100', nullable=False)
+    control_mode = db.Column(db.String(10), default='AUTO', server_default='AUTO', nullable=False) # "AUTO" or "MANUAL"
+
 
 class AutomationRule(db.Model):
     __tablename__ = 'automation_rules'
     id = db.Column(db.Integer, primary_key=True)
-    
+
     # Meta
     rule_name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.String(255))
     priority = db.Column(db.String(20), default="NORMAL") # CRITICAL, NORMAL, LOW
     is_active = db.Column(db.Boolean, default=True)
-    
+
     # IF (Trigger)
     source_sensor_id = db.Column(db.Integer, db.ForeignKey('sensors.id'), nullable=False)
     comparator = db.Column(db.String(5), nullable=False)  # "gt", "lt", "eq", "gte", "lte"
     threshold_value = db.Column(db.Float, nullable=False)
-    
+    hysteresis = db.Column(db.Float, default=0.0, server_default='0.0', nullable=False)
+
     # THEN (Action)
     target_actuator_id = db.Column(db.Integer, db.ForeignKey('actuators.id'), nullable=False)
     target_command = db.Column(db.String(10), nullable=False) # "on", "off"
-    target_pwm = db.Column(db.Integer, nullable=True)
-    
-    # Relationships to easily access the sensor/actuator data
+    target_pwm = db.Column(db.Integer, nullable=True)         # Optional 0-100 % for MOSFET ON
+
+    # Relationships
     sensor = db.relationship('Sensor', backref=db.backref('rules', cascade='all, delete-orphan'))
     actuator = db.relationship('Actuator', backref='rules')
 
+    
 class SensorReading(db.Model):
     __tablename__ = 'sensor_readings'
     id = db.Column(db.Integer, primary_key=True)

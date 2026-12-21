@@ -368,7 +368,7 @@
     window.addEventListener('pointerup', () => { isDraggingPwm = false; });
     window.addEventListener('pointercancel', () => { isDraggingPwm = false; });
 
-    const fetchActuators = () => {
+const fetchActuators = () => {
       if (isDraggingPwm || pendingActuatorToggles.size > 0) return;
 
       fetch('/api/actuators')
@@ -389,6 +389,7 @@
             data.actuators.forEach(act => {
               const isMosfet = act.channel_type === 'MOSFET';
               const isActive = Boolean(act.current_state);
+              const isManual = String(act.control_mode || 'AUTO').toUpperCase() === 'MANUAL';
               const duty = act.pwm_duty ?? 100;
               const effectiveDuty = isActive ? duty : 0;
 
@@ -401,6 +402,15 @@
                 ? (isActive ? `CONDUCTION (${duty}%)` : 'BLOCKING')
                 : (isActive ? 'ENERGIZED' : 'OPEN CIRCUIT');
               const stateTextColor = isActive ? 'text-on-surface' : 'text-outline';
+
+              const modeBtnClass = isManual
+                ? 'dash-mode-toggle cursor-pointer flex items-center gap-1 px-2 py-1 rounded border border-error/40 bg-error/15 text-error font-label-caps text-[9px] font-bold tracking-wider hover:brightness-110 transition-all'
+                : 'dash-mode-toggle cursor-pointer flex items-center gap-1 px-2 py-1 rounded border border-tertiary/40 bg-tertiary/15 text-tertiary font-label-caps text-[9px] font-bold tracking-wider hover:brightness-110 transition-all';
+              const modeIcon = isManual ? 'lock' : 'smart_toy';
+              const modeText = isManual ? 'MANUAL' : 'AUTO';
+              const modeTitle = isManual
+                ? 'Manual override locked — click to resume AUTO'
+                : 'Automation active — click to lock in MANUAL';
 
               const btnClass = isActive
                 ? `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-${accentClass} text-background font-headline-sm text-headline-sm font-bold shadow-md hover:brightness-110 active:scale-95 transition-all`
@@ -421,14 +431,18 @@
                 <div class="flex flex-col p-space-md bg-surface-container rounded-lg border border-surface-container-highest shadow-sm relative overflow-hidden group">
                   <div class="absolute top-0 right-0 w-2 h-full ${indicatorClass} transition-colors"></div>
 
-                  <div class="flex items-start justify-between mb-space-sm pr-3">
-                    <div class="flex flex-col">
+                  <div class="flex items-start justify-between gap-2 mb-space-sm pr-3">
+                    <div class="flex flex-col min-w-0">
                       <div class="flex items-center gap-2 mb-1">
                         <span class="font-label-caps text-[10px] ${labelColor} uppercase tracking-widest font-bold">${act.identifier} / ${activeLabel}</span>
                         <span class="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface-variant text-[9px] font-bold">${act.channel_type}</span>
                       </div>
                       <span class="font-headline-sm text-headline-sm text-on-surface font-bold truncate max-w-[200px]">${act.name}</span>
                     </div>
+                    <button class="${modeBtnClass}" data-act-id="${act.id}" data-mode="${modeText}" title="${modeTitle}">
+                      <span class="material-symbols-outlined text-[12px]">${modeIcon}</span>
+                      <span>${modeText}</span>
+                    </button>
                   </div>
 
                   <div class="flex items-center justify-between mt-space-sm bg-surface-container-lowest p-2 rounded border border-surface-container-highest shadow-inner">
@@ -468,8 +482,35 @@
         .catch(err => console.error("Actuator fetch failed:", err));
     };
 
-    // --- 4. Actuator Toggle & PWM Slider Listeners ---
     const attachActuatorListeners = () => {
+      document.querySelectorAll('.dash-mode-toggle').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const button = e.currentTarget;
+          const id = button.getAttribute('data-act-id');
+          const nextMode = button.getAttribute('data-mode') === 'MANUAL' ? 'AUTO' : 'MANUAL';
+
+          button.disabled = true;
+          pendingActuatorToggles.add(id);
+
+          fetch(`/api/actuators/${id}/mode`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ control_mode: nextMode })
+          })
+            .then(res => res.json())
+            .then(data => {
+              pendingActuatorToggles.delete(id);
+              showToast(data.message, data.status === 'success' ? 'success' : 'error');
+              fetchActuators();
+            })
+            .catch(() => {
+              pendingActuatorToggles.delete(id);
+              showToast("Failed to switch control mode.", "error");
+              button.disabled = false;
+            });
+        });
+      });
+
       document.querySelectorAll('.dash-actuator-toggle').forEach(btn => {
         btn.addEventListener('click', (e) => {
           const button = e.currentTarget;
@@ -505,16 +546,12 @@
       document.querySelectorAll('.dash-pwm-slider').forEach(slider => {
         const id = slider.getAttribute('data-act-id');
 
-        slider.addEventListener('pointerdown', () => {
-          isDraggingPwm = true;
-        });
-
+        slider.addEventListener('pointerdown', () => { isDraggingPwm = true; });
         slider.addEventListener('input', (e) => {
           isDraggingPwm = true;
           const lbl = document.getElementById(`dash-pwm-val-${id}`);
           if (lbl) lbl.textContent = `${e.target.value}%`;
         });
-
         slider.addEventListener('change', (e) => {
           const duty = parseInt(e.target.value, 10);
           isDraggingPwm = false;
@@ -540,6 +577,7 @@
       });
     };
 
+    
     // Initialize Everything
     seedRecentTelemetry().then(startTelemetryStream);
     fetchActuators();

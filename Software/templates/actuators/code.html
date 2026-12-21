@@ -81,6 +81,16 @@
             </div>
             <span class="font-headline-sm text-headline-sm text-on-surface font-bold truncate">{{ act.name }}</span>
           </div>
+
+          {% set is_manual = ((act.control_mode or 'AUTO')|upper == 'MANUAL') %}
+          <button class="act-mode-btn cursor-pointer flex items-center gap-1 px-2 py-1 rounded border font-label-caps text-[9px] font-bold tracking-wider hover:brightness-110 transition-all shrink-0 {% if is_manual %}border-error/40 bg-error/15 text-error{% else %}border-tertiary/40 bg-tertiary/15 text-tertiary{% endif %}"
+                  data-act-id="{{ act.id }}"
+                  data-mode="{{ 'MANUAL' if is_manual else 'AUTO' }}"
+                  title="{{ 'Manual override locked — click to resume AUTO' if is_manual else 'Automation active — click to lock in MANUAL' }}">
+            <span class="act-mode-icon material-symbols-outlined text-[12px]">{{ 'lock' if is_manual else 'smart_toy' }}</span>
+            <span class="act-mode-text">{{ 'MANUAL' if is_manual else 'AUTO' }}</span>
+          </button>
+
         </div>
 
         <!-- Controls -->
@@ -273,6 +283,45 @@
         slider.value = effectiveDuty;
         if (pwmLabel) pwmLabel.textContent = `${effectiveDuty}%`;
       }
+
+      const isManual = String(act.control_mode || 'AUTO').toUpperCase() === 'MANUAL';
+      const modeBtn = card.querySelector('.act-mode-btn');
+      if (modeBtn) {
+        modeBtn.setAttribute('data-mode', isManual ? 'MANUAL' : 'AUTO');
+        modeBtn.disabled = false;
+        modeBtn.title = isManual
+          ? 'Manual override locked — click to resume AUTO'
+          : 'Automation active — click to lock in MANUAL';
+        modeBtn.className = `act-mode-btn cursor-pointer flex items-center gap-1 px-2 py-1 rounded border font-label-caps text-[9px] font-bold tracking-wider hover:brightness-110 transition-all shrink-0 ${
+          isManual
+            ? 'border-error/40 bg-error/15 text-error'
+            : 'border-tertiary/40 bg-tertiary/15 text-tertiary'
+        }`;
+        const iconEl = modeBtn.querySelector('.act-mode-icon');
+        const textEl = modeBtn.querySelector('.act-mode-text');
+        if (iconEl) iconEl.textContent = isManual ? 'lock' : 'smart_toy';
+        if (textEl) textEl.textContent = isManual ? 'MANUAL' : 'AUTO';
+      }
+
+      const isManual = String(act.control_mode || 'AUTO').toUpperCase() === 'MANUAL';
+      const modeBtn = card.querySelector('.act-mode-btn');
+      if (modeBtn) {
+        modeBtn.setAttribute('data-mode', isManual ? 'MANUAL' : 'AUTO');
+        modeBtn.disabled = false;
+        modeBtn.title = isManual
+          ? 'Manual override locked — click to resume AUTO'
+          : 'Automation active — click to lock in MANUAL';
+        modeBtn.className = `act-mode-btn cursor-pointer flex items-center gap-1 px-2 py-1 rounded border font-label-caps text-[9px] font-bold tracking-wider hover:brightness-110 transition-all shrink-0 ${
+          isManual
+            ? 'border-error/40 bg-error/15 text-error'
+            : 'border-tertiary/40 bg-tertiary/15 text-tertiary'
+        }`;
+        const iconEl = modeBtn.querySelector('.act-mode-icon');
+        const textEl = modeBtn.querySelector('.act-mode-text');
+        if (iconEl) iconEl.textContent = isManual ? 'lock' : 'smart_toy';
+        if (textEl) textEl.textContent = isManual ? 'MANUAL' : 'AUTO';
+      }
+
     }
 
     function syncActuatorStates() {
@@ -324,6 +373,37 @@
       });
     });
 
+
+    document.querySelectorAll('.act-mode-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const button = e.currentTarget;
+        const id = button.getAttribute('data-act-id');
+        const nextMode = button.getAttribute('data-mode') === 'MANUAL' ? 'AUTO' : 'MANUAL';
+
+        button.disabled = true;
+        pendingToggles.add(id);
+
+        fetch(`/api/actuators/${id}/mode`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ control_mode: nextMode })
+        })
+          .then(res => res.json())
+          .then(data => {
+            pendingToggles.delete(id);
+            showToast(data.message, data.status === 'success' ? 'success' : 'error');
+            if (data.actuator) applyActuatorCardState(data.actuator);
+            syncActuatorStates();
+          })
+          .catch(() => {
+            pendingToggles.delete(id);
+            showToast("Failed to switch control mode.", "error");
+            button.disabled = false;
+          });
+      });
+    });
+
+    
     document.querySelectorAll('.act-pwm-slider').forEach(slider => {
       const id = slider.getAttribute('data-act-id');
       const card = slider.closest('.actuator-node');

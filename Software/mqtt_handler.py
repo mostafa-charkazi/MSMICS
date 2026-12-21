@@ -29,13 +29,18 @@ _api_poller_lock = threading.Lock()
 _status_lock = threading.Lock()
 _system_status = {
     "mqtt_connected": False,
-    "esp32_online": None,  # None until first retained status/telemetry arrives
+    "esp32_online": None,
     "last_seen": None,
 }
 
 # --- SSE Live Telemetry Fan-Out ---
 _sse_lock = threading.Lock()
 _sse_subscribers = set()
+
+# --- Rule Hysteresis Latch State ---
+# rule_id -> {"sig": (source_sensor_id, comp, threshold_value, hyst), "latched": bool}
+_rule_state_lock = threading.Lock()
+_rule_states = {}
 
 
 def get_system_status():
@@ -135,10 +140,7 @@ def handle_node_status(client, userdata, message):
 
 
 def publish_hardware_config():
-    """
-    Queries the database for physical sensors and actuators,
-    and publishes the combined layout to MQTT.
-    """
+    """Queries DB for active physical sensors and actuators, then publishes config + commands."""
     if not hasattr(mqtt, "app") or mqtt.app is None:
         return
 
@@ -200,22 +202,56 @@ def publish_hardware_config():
             mqtt.publish("voltpulse/actuators/cmd", json.dumps(command))
 
 
-def evaluate_automation_rules(readings_map):
+def _evaluate_condition_with_hysteresis(current_val, comp, threshold, hysteresis, was_latched):
     """
-    Evaluates all active automation rules against a dict of {sensor_identifier: float_value}.
-    Resolves conflicts per actuator by:
-      1. Highest priority (CRITICAL > NORMAL > LOW)
-      2. Tightest/closest threshold when tied on the same sensor
-      3. Lowest rule ID as final tie-breaker
+    Evaluates a rule condition.
+    - '>', '>=', '<', '<=' use hysteresis as a latching deadband after triggering.
+    - '==' uses hysteresis as an immediate tolerance band: [threshold - hyst, threshold + hyst].
+    """
+    hyst = max(0.0, float(hysteresis or 0.0))
+    if comp in (">", "gt"):
+        return current_val > (threshold - hyst) if was_latched else current_val > threshold
+    if comp in (">=", "gte"):
+        return current_val >= (threshold - hyst) if was_latched else current_val >= threshold
+    if comp in ("<", "lt"):
+        return current_val < (threshold + hyst) if was_latched else current_val < threshold
+    if comp in ("<=", "lte"):
+        return current_val <= (threshold + hyst) if was_latched else current_val <= threshold
+    if comp in ("==", "eq"):
+        if hyst > 0:
+            return abs(current_val - threshold) <= hyst
+        return current_val == threshold
+    return False
+
+
+def evaluate_automation_rules(readings_map, only_actuator_id=None):
+    """
+    Evaluates active automation rules against {sensor_identifier: float_value}.
+    Supports:
+      - Deadband hysteresis per rule
+      - Skipping actuators locked in MANUAL mode (while keeping latch state up to date)
+      - Priority > closest threshold > latched hysteresis > specificity > rule ID tie-breaking
     Must be called inside a Flask app context.
     """
     if not readings_map:
         return
 
-    active_rules = AutomationRule.query.filter_by(is_active=True).all()
+    all_active_rules = AutomationRule.query.filter_by(is_active=True).all()
+    if only_actuator_id is None:
+        active_ids = {r.id for r in all_active_rules}
+        with _rule_state_lock:
+            for stale_id in list(_rule_states.keys()):
+                if stale_id not in active_ids:
+                    del _rule_states[stale_id]
+        rules_to_eval = all_active_rules
+    else:
+        rules_to_eval = [
+            r for r in all_active_rules if r.target_actuator_id == only_actuator_id
+        ]
+
     matched_by_actuator = {}
 
-    for rule in active_rules:
+    for rule in rules_to_eval:
         if not rule.sensor or not rule.actuator:
             continue
 
@@ -230,33 +266,36 @@ def evaluate_automation_rules(readings_map):
             continue
 
         comp = str(rule.comparator).strip().lower()
-        condition_met = False
+        hyst = max(0.0, float(rule.hysteresis or 0.0))
+        sig = (rule.source_sensor_id, comp, float(rule.threshold_value), hyst)
 
-        if comp in (">", "gt"):
-            condition_met = current_val > rule.threshold_value
-        elif comp in ("<", "lt"):
-            condition_met = current_val < rule.threshold_value
-        elif comp in (">=", "gte"):
-            condition_met = current_val >= rule.threshold_value
-        elif comp in ("<=", "lte"):
-            condition_met = current_val <= rule.threshold_value
-        elif comp in ("==", "eq"):
-            condition_met = current_val == rule.threshold_value
+        with _rule_state_lock:
+            prev = _rule_states.get(rule.id)
+            was_latched = bool(prev and prev.get("sig") == sig and prev.get("latched"))
 
+        condition_met = _evaluate_condition_with_hysteresis(
+            current_val, comp, float(rule.threshold_value), hyst, was_latched
+        )
+
+        with _rule_state_lock:
+            _rule_states[rule.id] = {"sig": sig, "latched": condition_met}
+
+        hyst_note = f" (±{hyst:g}, latched={was_latched})" if hyst > 0 else ""
         print(
-            f"🔍 Rule '{rule.rule_name}': {sensor_id_str} is {current_val} {comp} {rule.threshold_value} -> Met: {condition_met}"
+            f"🔍 Rule '{rule.rule_name}': {sensor_id_str} is {current_val} {comp} "
+            f"{rule.threshold_value}{hyst_note} -> Met: {condition_met}"
         )
 
         if condition_met:
             matched_by_actuator.setdefault(rule.actuator.id, []).append(
-                (rule, current_val, comp)
+                (rule, current_val, comp, was_latched)
             )
 
     state_changed = False
 
     for actuator_id, matches in matched_by_actuator.items():
         best_rank = min(
-            PRIORITY_RANK.get(str(r.priority).upper(), 1) for r, _, _ in matches
+            PRIORITY_RANK.get(str(r.priority).upper(), 1) for r, _, _, _ in matches
         )
         top_matches = [
             m
@@ -264,20 +303,28 @@ def evaluate_automation_rules(readings_map):
             if PRIORITY_RANK.get(str(m[0].priority).upper(), 1) == best_rank
         ]
 
-        sensor_ids = {r.source_sensor_id for r, _, _ in top_matches}
+        sensor_ids = {r.source_sensor_id for r, _, _, _ in top_matches}
         if len(sensor_ids) == 1:
-            winning_rule, winning_val, _ = min(
+            winning_rule, winning_val, _, _ = min(
                 top_matches,
                 key=lambda m: (
                     abs(m[1] - m[0].threshold_value),
+                    0 if (m[3] and float(m[0].hysteresis or 0.0) > 0) else 1,
                     COMPARATOR_SPECIFICITY.get(m[2], 3),
                     m[0].id,
                 ),
             )
         else:
-            winning_rule, winning_val, _ = min(top_matches, key=lambda m: m[0].id)
+            winning_rule, winning_val, _, _ = min(top_matches, key=lambda m: m[0].id)
 
         actuator = winning_rule.actuator
+        control_mode = str(actuator.control_mode or "AUTO").upper()
+        if control_mode == "MANUAL":
+            print(
+                f"🔒 Skipped '{winning_rule.rule_name}': {actuator.identifier} is locked in MANUAL mode."
+            )
+            continue
+
         target_state_bool = str(winning_rule.target_command).upper() in (
             "ON",
             "1",
@@ -404,10 +451,7 @@ def start_api_sensor_poller(app, interval_seconds=5):
 
 @mqtt.on_topic("voltpulse/telemetry")
 def handle_telemetry(client, userdata, message):
-    """
-    Intercepts live telemetry from the ESP32, applies per-sensor calibration,
-    logs readings to the database, broadcasts to SSE, and evaluates automation rules.
-    """
+    """Intercepts live MQTT telemetry, applies calibration, saves readings, broadcasts to SSE, and evaluates rules."""
     payload = message.payload.decode("utf-8")
     print(f"\n📥 MQTT RECV [{message.topic}]: {payload}")
 

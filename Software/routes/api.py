@@ -1,5 +1,5 @@
-import math
 import json
+import math
 import queue
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -16,7 +16,15 @@ from mqtt_handler import (
     subscribe_telemetry_stream,
     unsubscribe_telemetry_stream,
 )
-from models import db, Sensor, SensorReading, Actuator, AutomationRule, ActivityLog, log_event
+from models import (
+    db,
+    Sensor,
+    SensorReading,
+    Actuator,
+    AutomationRule,
+    ActivityLog,
+    log_event,
+)
 from hardware_config import (
     MAX_HARDWARE_SENSORS,
     HARDWARE_BUSES,
@@ -25,6 +33,19 @@ from hardware_config import (
 )
 
 api_bp = Blueprint("api", __name__)
+
+
+def _serialize_actuator(act):
+    return {
+        "id": act.id,
+        "identifier": act.identifier,
+        "name": act.name,
+        "channel_type": act.channel_type,
+        "current_state": bool(act.current_state),
+        "pwm_duty": act.pwm_duty if act.pwm_duty is not None else 100,
+        "control_mode": str(act.control_mode or "AUTO").upper(),
+    }
+
 
 def _validated_sensor_data(data):
     if not isinstance(data, dict):
@@ -73,6 +94,10 @@ def _validated_sensor_data(data):
             return None, f"ESP32-C3 {bus} pins must be GPIO 0 through 4."
         return None, "I2C channel must be 0x40_T, 0x40_H, or 0x23."
 
+    if bus == "DIGITAL":
+        calibration_scale = 1.0
+        calibration_offset = 0.0
+
     return {
         "identifier": identifier,
         "name": name,
@@ -114,10 +139,25 @@ def _find_hardware_pin_conflict(bus, pin, exclude_sensor_id=None):
     return query.filter_by(bus_interface=bus, address_pin=pin).first()
 
 
+def _parse_utc_naive(iso_str):
+    dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+# --- STATUS ---
+@api_bp.route("/status")
+@login_required
+def system_status():
+    return jsonify(get_system_status()), 200
+
+
+# --- TELEMETRY ---
 @api_bp.route("/telemetry/recent")
 @login_required
 def get_recent_telemetry():
-    """Returns the latest value and recent sparkline history for all active sensors in one call."""
+    """Returns the latest value and recent sparkline history for all active sensors."""
     try:
         limit = int(request.args.get("limit", 24))
         limit = max(1, min(limit, 100))
@@ -142,12 +182,6 @@ def get_recent_telemetry():
         }
 
     return jsonify({"status": "success", "sensors": payload}), 200
-
-
-@api_bp.route("/status")
-@login_required
-def system_status():
-    return jsonify(get_system_status()), 200
 
 
 @api_bp.route("/telemetry/<identifier>")
@@ -185,7 +219,6 @@ def get_sensor_telemetry(identifier):
 
 
 # --- SENSORS ---
-# --- SENSORS ---
 @api_bp.route("/sensors/add", methods=["POST"])
 @login_required
 def add_sensor():
@@ -198,20 +231,26 @@ def add_sensor():
     pin = data["address_pin"]
 
     if Sensor.query.filter_by(identifier=identifier).first():
-        return jsonify({"status": "error", "message": "A sensor with this Identifier already exists."}), 409
+        return jsonify(
+            {"status": "error", "message": "A sensor with this Identifier already exists."}
+        ), 409
 
     conflict = _find_hardware_pin_conflict(bus, pin)
     if conflict:
-        return jsonify({
-            "status": "error",
-            "message": f"Conflict: Pin/Address '{pin}' is already allocated to '{conflict.identifier}' ({conflict.bus_interface}).",
-        }), 409
+        return jsonify(
+            {
+                "status": "error",
+                "message": f"Conflict: Pin/Address '{pin}' is already allocated to '{conflict.identifier}' ({conflict.bus_interface}).",
+            }
+        ), 409
 
     if bus in HARDWARE_BUSES and _active_hardware_sensor_count() >= MAX_HARDWARE_SENSORS:
-        return jsonify({
-            "status": "error",
-            "message": f"The ESP32 supports at most {MAX_HARDWARE_SENSORS} configured sensors.",
-        }), 409
+        return jsonify(
+            {
+                "status": "error",
+                "message": f"The ESP32 supports at most {MAX_HARDWARE_SENSORS} configured sensors.",
+            }
+        ), 409
 
     new_sensor = Sensor(
         identifier=data["identifier"],
@@ -250,23 +289,31 @@ def edit_sensor(sensor_id):
     bus = data["bus_interface"]
     pin = data["address_pin"]
 
-    id_overlap = Sensor.query.filter(Sensor.id != sensor_id, Sensor.identifier == identifier).first()
+    id_overlap = Sensor.query.filter(
+        Sensor.id != sensor_id, Sensor.identifier == identifier
+    ).first()
     if id_overlap:
-        return jsonify({"status": "error", "message": "Identifier is already in use by another sensor."}), 409
+        return jsonify(
+            {"status": "error", "message": "Identifier is already in use by another sensor."}
+        ), 409
 
     pin_overlap = _find_hardware_pin_conflict(bus, pin, exclude_sensor_id=sensor_id)
     if pin_overlap:
-        return jsonify({
-            "status": "error",
-            "message": f"Conflict: Pin/Address '{pin}' is already allocated to '{pin_overlap.identifier}' ({pin_overlap.bus_interface}).",
-        }), 409
+        return jsonify(
+            {
+                "status": "error",
+                "message": f"Conflict: Pin/Address '{pin}' is already allocated to '{pin_overlap.identifier}' ({pin_overlap.bus_interface}).",
+            }
+        ), 409
 
     if sensor.is_active and bus in HARDWARE_BUSES:
         if _active_hardware_sensor_count(exclude_sensor_id=sensor_id) >= MAX_HARDWARE_SENSORS:
-            return jsonify({
-                "status": "error",
-                "message": f"The ESP32 supports at most {MAX_HARDWARE_SENSORS} configured sensors.",
-            }), 409
+            return jsonify(
+                {
+                    "status": "error",
+                    "message": f"The ESP32 supports at most {MAX_HARDWARE_SENSORS} configured sensors.",
+                }
+            ), 409
 
     sensor.identifier = data["identifier"]
     sensor.name = data["name"]
@@ -289,18 +336,18 @@ def edit_sensor(sensor_id):
     return jsonify({"status": "success", "message": "Transducer settings updated."}), 200
 
 
-@api_bp.route('/sensors/<int:sensor_id>/delete', methods=['POST'])
+@api_bp.route("/sensors/<int:sensor_id>/delete", methods=["POST"])
 @login_required
 def delete_sensor(sensor_id):
     sensor = Sensor.query.get_or_404(sensor_id)
     identifier = sensor.identifier
-    
+
     db.session.delete(sensor)
     db.session.commit()
 
     log_event("CONFIG", identifier, "Transducer permanently decommissioned.", "WARNING")
     publish_hardware_config()
-    
+
     return jsonify({"status": "success", "message": "Transducer permanently decommissioned."}), 200
 
 
@@ -309,18 +356,40 @@ def delete_sensor(sensor_id):
 @login_required
 def actuators():
     actuators_list = Actuator.query.order_by(Actuator.id).all()
-    actuators_data = [
-        {
-            "id": a.id,
-            "identifier": a.identifier,
-            "name": a.name,
-            "channel_type": a.channel_type,
-            "current_state": a.current_state,
-            "pwm_duty": a.pwm_duty if a.pwm_duty is not None else 100,
-        }
-        for a in actuators_list
-    ]
-    return jsonify({"actuators": actuators_data})
+    return jsonify({"actuators": [_serialize_actuator(a) for a in actuators_list]})
+
+
+@api_bp.route("/actuators/<int:act_id>/edit", methods=["POST"])
+@login_required
+def edit_actuator(act_id):
+    act = Actuator.query.get_or_404(act_id)
+    data = request.get_json(silent=True) or {}
+
+    new_identifier = str(data.get("identifier") or act.identifier).strip()
+    new_name = str(data.get("name") or "").strip()
+    new_channel_type = str(data.get("channel_type") or act.channel_type).strip().upper()
+
+    if not new_name:
+        return jsonify({"status": "error", "message": "Actuator name is required."}), 400
+
+    overlap = Actuator.query.filter(
+        Actuator.id != act_id, Actuator.identifier == new_identifier
+    ).first()
+    if overlap:
+        return jsonify(
+            {"status": "error", "message": "Identifier is already in use by another actuator."}
+        ), 409
+
+    act.identifier = new_identifier
+    act.name = new_name
+    act.channel_type = new_channel_type
+
+    db.session.commit()
+
+    log_event(
+        "CONFIG", act.identifier, f"Actuator logical name updated to '{act.name}'.", "INFO"
+    )
+    return jsonify({"status": "success", "message": "Actuator settings updated."}), 200
 
 
 @api_bp.route("/actuators/<int:act_id>/toggle", methods=["POST"])
@@ -333,7 +402,9 @@ def toggle_actuator(act_id):
         try:
             duty = max(0, min(100, int(data["pwm_duty"])))
         except (TypeError, ValueError):
-            return jsonify({"status": "error", "message": "PWM duty must be an integer between 0 and 100."}), 400
+            return jsonify(
+                {"status": "error", "message": "PWM duty must be an integer between 0 and 100."}
+            ), 400
         act.pwm_duty = duty
         if "current_state" in data:
             act.current_state = bool(data["current_state"]) and duty > 0
@@ -344,6 +415,10 @@ def toggle_actuator(act_id):
         if act.channel_type == "MOSFET" and act.current_state and (act.pwm_duty or 0) == 0:
             act.pwm_duty = 100
 
+    # Lock actuator in MANUAL mode on direct user override so rules won't fight it
+    previous_mode = str(act.control_mode or "AUTO").upper()
+    act.control_mode = "MANUAL"
+
     db.session.commit()
 
     if act.channel_type == "MOSFET" and act.current_state:
@@ -351,10 +426,11 @@ def toggle_actuator(act_id):
     else:
         state_str = "ENGAGED" if act.current_state else "DISENGAGED"
 
+    mode_note = " — locked in MANUAL mode" if previous_mode != "MANUAL" else ""
     log_event(
         category="USER_ACTION",
         source=act.identifier,
-        message=f"Manual override via Control Center. State set to {state_str}.",
+        message=f"Manual override via Control Center. State set to {state_str}{mode_note}.",
         severity="INFO",
     )
 
@@ -363,40 +439,98 @@ def toggle_actuator(act_id):
     return jsonify(
         {
             "status": "success",
-            "message": f"Hardware channel {state_str}.",
-            "actuator": {
-                "id": act.id,
-                "identifier": act.identifier,
-                "name": act.name,
-                "channel_type": act.channel_type,
-                "current_state": act.current_state,
-                "pwm_duty": act.pwm_duty if act.pwm_duty is not None else 100,
-            },
+            "message": f"{act.identifier} {state_str} (MANUAL lock active).",
+            "actuator": _serialize_actuator(act),
         }
     ), 200
 
-@api_bp.route('/actuators/<int:act_id>/edit', methods=['POST'])
+
+@api_bp.route("/actuators/<int:act_id>/mode", methods=["POST"])
 @login_required
-def edit_actuator(act_id):
+def set_actuator_mode(act_id):
     act = Actuator.query.get_or_404(act_id)
-    data = request.json
-    
-    overlap = Actuator.query.filter(Actuator.id != act_id, Actuator.identifier == data.get('identifier')).first()
-    if overlap:
-        return jsonify({"status": "error", "message": "Identifier is already in use by another actuator."}), 409
+    data = request.get_json(silent=True) or {}
+    new_mode = str(data.get("control_mode") or "").strip().upper()
 
-    act.identifier = data.get('identifier')
-    act.name = data.get('name')
-    act.channel_type = data.get('channel_type')
-    
+    if new_mode not in ("AUTO", "MANUAL"):
+        return jsonify(
+            {"status": "error", "message": "control_mode must be 'AUTO' or 'MANUAL'."}
+        ), 400
+
+    act.control_mode = new_mode
     db.session.commit()
-    
-    log_event("CONFIG", act.identifier, f"Actuator logical name updated to '{act.name}'.", "INFO")
-    return jsonify({"status": "success", "message": "Actuator firmware updated."}), 200
+
+    log_event(
+        category="USER_ACTION",
+        source=act.identifier,
+        message=(
+            "Returned actuator to AUTO mode (automation rules resumed)."
+            if new_mode == "AUTO"
+            else "Locked actuator in MANUAL mode (automation rules paused)."
+        ),
+        severity="INFO" if new_mode == "AUTO" else "WARNING",
+    )
+
+    # Immediately evaluate active rules for this actuator when returning to AUTO
+    if new_mode == "AUTO":
+        sensor_ids = {
+            r.source_sensor_id
+            for r in AutomationRule.query.filter_by(
+                target_actuator_id=act.id, is_active=True
+            ).all()
+        }
+        latest_readings = {}
+        for sid in sensor_ids:
+            sensor = Sensor.query.get(sid)
+            if not sensor or not sensor.is_active:
+                continue
+            latest = (
+                SensorReading.query.filter_by(sensor_id=sid)
+                .order_by(SensorReading.timestamp.desc())
+                .first()
+            )
+            if latest is not None:
+                latest_readings[sensor.identifier] = latest.value
+
+        if latest_readings:
+            evaluate_automation_rules(latest_readings, only_actuator_id=act.id)
+            db.session.refresh(act)
+
+    return jsonify(
+        {
+            "status": "success",
+            "message": (
+                f"{act.identifier} set to AUTO mode."
+                if new_mode == "AUTO"
+                else f"{act.identifier} locked in MANUAL mode."
+            ),
+            "actuator": _serialize_actuator(act),
+        }
+    ), 200
 
 
 # --- AUTOMATION RULES ---
-# --- AUTOMATION RULES ---
+def _parse_rule_payload(data, target_actuator, target_command):
+    raw_pwm = data.get("target_pwm")
+    target_pwm = None
+    if target_actuator.channel_type == "MOSFET" and target_command == "on" and raw_pwm not in (None, ""):
+        try:
+            target_pwm = max(0, min(100, int(raw_pwm)))
+        except (TypeError, ValueError):
+            return None, None, "Target PWM must be an integer between 0 and 100."
+
+    raw_hyst = data.get("hysteresis", 0.0)
+    try:
+        hysteresis = 0.0 if raw_hyst in (None, "") else float(raw_hyst)
+    except (TypeError, ValueError):
+        return None, None, "Hysteresis must be a valid non-negative number."
+
+    if not math.isfinite(hysteresis) or hysteresis < 0:
+        return None, None, "Hysteresis must be a non-negative finite number."
+
+    return target_pwm, hysteresis, None
+
+
 @api_bp.route("/rules/add", methods=["POST"])
 @login_required
 def add_rule():
@@ -428,14 +562,9 @@ def add_rule():
     if not target_actuator:
         return jsonify({"status": "error", "message": "Selected actuator does not exist."}), 400
 
-    # Parse optional PWM duty cycle for MOSFET "on" rules
-    target_pwm = None
-    raw_pwm = data.get("target_pwm")
-    if target_actuator.channel_type == "MOSFET" and target_command == "on" and raw_pwm not in (None, ""):
-        try:
-            target_pwm = max(0, min(100, int(raw_pwm)))
-        except (TypeError, ValueError):
-            return jsonify({"status": "error", "message": "Target PWM must be an integer between 0 and 100."}), 400
+    target_pwm, hysteresis, parse_err = _parse_rule_payload(data, target_actuator, target_command)
+    if parse_err:
+        return jsonify({"status": "error", "message": parse_err}), 400
 
     duplicate = AutomationRule.query.filter_by(
         source_sensor_id=source_sensor_id,
@@ -444,7 +573,12 @@ def add_rule():
         target_actuator_id=target_actuator_id,
     ).first()
     if duplicate:
-        return jsonify({"status": "error", "message": "Conflict: An identical rule condition already exists for this actuator."}), 409
+        return jsonify(
+            {
+                "status": "error",
+                "message": "Conflict: An identical rule condition already exists for this actuator.",
+            }
+        ), 409
 
     new_rule = AutomationRule(
         rule_name=rule_name,
@@ -453,6 +587,7 @@ def add_rule():
         source_sensor_id=source_sensor_id,
         comparator=comparator,
         threshold_value=threshold_value,
+        hysteresis=hysteresis,
         target_actuator_id=target_actuator_id,
         target_command=target_command,
         target_pwm=target_pwm,
@@ -498,14 +633,9 @@ def edit_rule(rule_id):
     if not target_actuator:
         return jsonify({"status": "error", "message": "Selected actuator does not exist."}), 400
 
-    # Parse optional PWM duty cycle for MOSFET "on" rules (clears to None for relays or "off")
-    target_pwm = None
-    raw_pwm = data.get("target_pwm")
-    if target_actuator.channel_type == "MOSFET" and target_command == "on" and raw_pwm not in (None, ""):
-        try:
-            target_pwm = max(0, min(100, int(raw_pwm)))
-        except (TypeError, ValueError):
-            return jsonify({"status": "error", "message": "Target PWM must be an integer between 0 and 100."}), 400
+    target_pwm, hysteresis, parse_err = _parse_rule_payload(data, target_actuator, target_command)
+    if parse_err:
+        return jsonify({"status": "error", "message": parse_err}), 400
 
     duplicate = AutomationRule.query.filter(
         AutomationRule.id != rule_id,
@@ -515,7 +645,12 @@ def edit_rule(rule_id):
         AutomationRule.target_actuator_id == target_actuator_id,
     ).first()
     if duplicate:
-        return jsonify({"status": "error", "message": "Conflict: An identical rule condition already exists for this actuator."}), 409
+        return jsonify(
+            {
+                "status": "error",
+                "message": "Conflict: An identical rule condition already exists for this actuator.",
+            }
+        ), 409
 
     rule.rule_name = rule_name
     rule.description = data.get("rule_desc")
@@ -523,6 +658,7 @@ def edit_rule(rule_id):
     rule.source_sensor_id = source_sensor_id
     rule.comparator = comparator
     rule.threshold_value = threshold_value
+    rule.hysteresis = hysteresis
     rule.target_actuator_id = target_actuator_id
     rule.target_command = target_command
     rule.target_pwm = target_pwm
@@ -533,34 +669,40 @@ def edit_rule(rule_id):
     return jsonify({"status": "success", "message": f"Rule '{rule.rule_name}' updated successfully."}), 200
 
 
-@api_bp.route('/rules/<int:rule_id>/toggle', methods=['POST'])
+@api_bp.route("/rules/<int:rule_id>/toggle", methods=["POST"])
 @login_required
 def toggle_rule(rule_id):
     rule = AutomationRule.query.get_or_404(rule_id)
-    data = request.json
-    
-    rule.is_active = data.get('is_active', False)
+    data = request.get_json(silent=True) or {}
+
+    rule.is_active = bool(data.get("is_active", False))
     db.session.commit()
-    
+
     state_text = "armed and monitoring" if rule.is_active else "disabled"
-    
-    log_event("USER_ACTION", rule.rule_name, f"Automation logic {state_text}.", "WARNING" if not rule.is_active else "INFO")
+    log_event(
+        "USER_ACTION",
+        rule.rule_name,
+        f"Automation logic {state_text}.",
+        "WARNING" if not rule.is_active else "INFO",
+    )
     return jsonify({"status": "success", "message": f"Rule '{rule.rule_name}' is now {state_text}."}), 200
 
-@api_bp.route('/rules/<int:rule_id>/delete', methods=['POST'])
+
+@api_bp.route("/rules/<int:rule_id>/delete", methods=["POST"])
 @login_required
 def delete_rule(rule_id):
     rule = AutomationRule.query.get_or_404(rule_id)
     rule_name = rule.rule_name
-    
+
     db.session.delete(rule)
     db.session.commit()
-    
+
     log_event("CONFIG", rule_name, "Automation rule permanently decommissioned.", "WARNING")
     return jsonify({"status": "success", "message": "Automation rule permanently decommissioned."}), 200
 
+
 # --- ACTIVITY LOG MANAGEMENT ---
-@api_bp.route('/logs/<int:log_id>/delete', methods=['POST'])
+@api_bp.route("/logs/<int:log_id>/delete", methods=["POST"])
 @login_required
 def delete_log(log_id):
     log = ActivityLog.query.get_or_404(log_id)
@@ -568,37 +710,24 @@ def delete_log(log_id):
     db.session.commit()
     return jsonify({"status": "success", "message": "Log entry removed from archive."}), 200
 
-@api_bp.route('/logs/clear', methods=['POST'])
+
+@api_bp.route("/logs/clear", methods=["POST"])
 @login_required
 def clear_logs():
     try:
-        # Fast SQLAlchemy method to delete all rows in a table
         db.session.query(ActivityLog).delete()
         db.session.commit()
         return jsonify({"status": "success", "message": "Audit buffer cleared successfully."}), 200
-    except Exception as e:
+    except Exception:
         db.session.rollback()
         return jsonify({"status": "error", "message": "Failed to clear audit buffer."}), 500
 
 
-
-def _parse_utc_naive(iso_str):
-    dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
-    if dt.tzinfo is not None:
-        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-    return dt
-
-
+# --- HISTORY & SSE STREAM ---
 @api_bp.route("/history/<identifier>")
 @login_required
 def get_sensor_history(identifier):
-    """
-    Time-Series API for Sensor History.
-    Query parameters:
-    - limit: int (1..2000, default 100)
-    - start: ISO 8601 UTC timestamp
-    - end: ISO 8601 UTC timestamp
-    """
+    """Time-series API for sensor history with optional start/end filters and rule thresholds."""
     sensor = Sensor.query.filter_by(identifier=identifier, is_active=True).first_or_404()
     query = SensorReading.query.filter_by(sensor_id=sensor.id)
 
@@ -610,14 +739,18 @@ def get_sensor_history(identifier):
             start_time = _parse_utc_naive(start_time_str)
             query = query.filter(SensorReading.timestamp >= start_time)
         except ValueError:
-            return jsonify({"status": "error", "message": "Invalid 'start' timestamp format. Use ISO 8601."}), 400
+            return jsonify(
+                {"status": "error", "message": "Invalid 'start' timestamp format. Use ISO 8601."}
+            ), 400
 
     if end_time_str:
         try:
             end_time = _parse_utc_naive(end_time_str)
             query = query.filter(SensorReading.timestamp <= end_time)
         except ValueError:
-            return jsonify({"status": "error", "message": "Invalid 'end' timestamp format. Use ISO 8601."}), 400
+            return jsonify(
+                {"status": "error", "message": "Invalid 'end' timestamp format. Use ISO 8601."}
+            ), 400
 
     try:
         samples = int(request.args.get("limit", 100))
@@ -645,6 +778,7 @@ def get_sensor_history(identifier):
             "rule_name": r.rule_name,
             "comparator": r.comparator,
             "threshold_value": r.threshold_value,
+            "hysteresis": float(r.hysteresis or 0.0),
             "priority": r.priority,
             "actuator_name": r.actuator.name if r.actuator else "",
             "target_command": r.target_command,
@@ -704,63 +838,3 @@ def stream_telemetry():
             "Connection": "keep-alive",
         },
     )
-    """
-    Professional Time-Series API for Sensor History.
-    Supports dynamic filtering via query parameters:
-    - limit: int (max records, defaults to 100, capped at 2000)
-    - start: ISO 8601 timestamp (e.g., 2026-11-14T08:00:00)
-    - end: ISO 8601 timestamp (e.g., 2026-11-14T18:00:00)
-    """
-    # Verify the sensor exists
-    sensor = Sensor.query.filter_by(identifier=identifier, is_active=True).first_or_404()
-
-    # Start building the SQLAlchemy query dynamically
-    query = SensorReading.query.filter_by(sensor_id=sensor.id)
-
-    # 1. Apply Timestamp Filters if provided by the client
-    start_time_str = request.args.get('start')
-    end_time_str = request.args.get('end')
-
-    if start_time_str:
-        try:
-            start_time = datetime.fromisoformat(start_time_str.replace("Z", "+00:00"))
-            query = query.filter(SensorReading.timestamp >= start_time)
-        except ValueError:
-            return jsonify({"status": "error", "message": "Invalid 'start' timestamp format. Use ISO 8601."}), 400
-
-    if end_time_str:
-        try:
-            end_time = datetime.fromisoformat(end_time_str.replace("Z", "+00:00"))
-            query = query.filter(SensorReading.timestamp <= end_time)
-        except ValueError:
-            return jsonify({"status": "error", "message": "Invalid 'end' timestamp format. Use ISO 8601."}), 400
-
-    # 2. Apply Boundary Limits (Clamp between 1 and 2000 samples to protect memory)
-    try:
-        samples = int(request.args.get('limit', 100))
-        samples = max(1, min(samples, 2000)) 
-    except ValueError:
-        samples = 100
-
-    # 3. Execute Query with Smart Ordering
-    if start_time_str or end_time_str:
-        # If searching a specific historical window, fetch chronologically from the start
-        readings = query.order_by(SensorReading.timestamp.asc()).limit(samples).all()
-    else:
-        # If no time specified, fetch the LATEST data, then reverse it so Chart.js plots left-to-right
-        readings = query.order_by(SensorReading.timestamp.desc()).limit(samples).all()
-        readings.reverse()
-
-    # 4. Serialize for Chart.js
-    # Using full date and time since historical queries might span multiple days
-    timestamps = [r.timestamp.strftime('%Y-%m-%d %H:%M:%S') for r in readings]
-    values = [r.value for r in readings]
-
-    return jsonify({
-        "status": "success",
-        "sensor_name": sensor.name,
-        "unit": sensor.measurement_unit,
-        "samples_returned": len(values),
-        "timestamps": timestamps,
-        "values": values
-    }), 200

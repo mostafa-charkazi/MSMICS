@@ -102,6 +102,10 @@
                       <input id="rule-threshold-input" name="threshold_value" class="w-20 bg-transparent text-primary font-telemetry-md text-telemetry-md outline-none text-right placeholder:text-outline" placeholder="0.0" step="0.1" type="number" required>
                       <span id="threshold-unit" class="font-label-caps text-label-caps text-on-surface-variant ml-1.5 w-8"></span>
                     </div>
+                    <div class="flex items-center bg-surface-container-lowest rounded px-2.5 py-2 border border-transparent focus-within:border-primary shadow-inner" title="Deadband preventing rapid ON/OFF chatter around threshold (0 = disabled)">
+                      <span class="font-label-caps text-[9px] text-outline mr-1.5">±HYST</span>
+                      <input id="rule-hysteresis-input" name="hysteresis" class="w-16 bg-transparent text-on-surface font-telemetry-md text-telemetry-md outline-none text-right placeholder:text-outline" placeholder="0" min="0" step="any" type="number" value="0">
+                    </div>
                   </div>
                 </div>
               </div>
@@ -212,6 +216,9 @@
                 <span class="font-label-caps text-[10px] text-primary">IF</span>
                 <span class="font-telemetry-sm text-telemetry-sm text-on-surface">{{ rule.sensor.name }}</span>
                 <span class="font-telemetry-sm text-telemetry-sm text-primary font-bold ml-1">{{ comp_symbol }} {{ rule.threshold_value }} <span class="text-outline font-normal">{{ rule.sensor.measurement_unit }}</span></span>
+                {% if rule.hysteresis and rule.hysteresis > 0 %}
+                  <span class="font-telemetry-sm text-[10px] text-outline bg-surface-container px-1.5 py-0.5 rounded" title="Hysteresis deadband">±{{ '%g' % rule.hysteresis }}</span>
+                {% endif %}
               </div>
 
               <!-- Dashed Connecting Track -->
@@ -250,6 +257,7 @@
                   data-target-command="{{ rule.target_command }}"
                   data-target-pwm="{{ rule.target_pwm if rule.target_pwm is not none else 100 }}"
                   title="Configure Rule">
+                  data-hysteresis="{{ '%g' % (rule.hysteresis if rule.hysteresis is not none else 0) }}"
                   <span class="material-symbols-outlined text-[18px]">settings</span>
                 </button>
                 <button class="w-9 h-9 rounded-md bg-surface-container hover:bg-error/10 border border-surface-container-highest hover:border-error/30 flex items-center justify-center text-on-surface-variant hover:text-error transition-all shadow-sm delete-rule-btn" data-rule-id="{{ rule.id }}" title="Decommission Rule">
@@ -302,7 +310,8 @@
       const commandSelect = document.getElementById('rule-command-select');
       const pwmWrapper = document.getElementById('rule-pwm-wrapper');
       const pwmInput = document.getElementById('rule-pwm-input');
-
+      const hysteresisInput = document.getElementById('rule-hysteresis-input');
+      
       const toggleBtn = document.getElementById('toggle-builder-btn');
       const toggleBtnText = document.getElementById('toggle-btn-text');
       const builderPanel = document.getElementById('builder-panel');
@@ -343,6 +352,7 @@
         ruleIdInput.value = '';
         form.reset();
         pwmInput.value = '100';
+        hysteresisInput.value = '0';
         builderTitle.textContent = "Deploy New Logic Sequence";
         commitBtnText.textContent = "Deploy Rule";
         updateUnit();
@@ -366,7 +376,8 @@
         targetActuatorSelect.value = btn.getAttribute('data-target-actuator');
         commandSelect.value = btn.getAttribute('data-target-command');
         pwmInput.value = btn.getAttribute('data-target-pwm') || '100';
-
+        hysteresisInput.value = btn.getAttribute('data-hysteresis') || '0';
+        
         builderTitle.textContent = `Reconfigure Logic (#${btn.getAttribute('data-rule-id')})`;
         commitBtnText.textContent = "Update Rule";
         updateUnit();
@@ -389,6 +400,7 @@
         ruleIdInput.value = '';
         form.reset();
         pwmInput.value = '100';
+        hysteresisInput.value = '0';
         updateUnit();
         updatePwmVisibility();
       };
