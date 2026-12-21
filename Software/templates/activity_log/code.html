@@ -3,31 +3,31 @@
 
 {% block content %}
 <div class="relative w-full pb-space-xl overflow-hidden">
-  
+
   <!-- Ambient Decor -->
   <div class="absolute -top-32 left-1/4 w-[600px] h-[600px] rounded-full bg-primary/5 blur-[120px] pointer-events-none"></div>
   <div class="absolute top-48 right-10 w-[400px] h-[400px] rounded-full bg-secondary-container/10 blur-[100px] pointer-events-none"></div>
-  
+
   <div class="w-full flex flex-col gap-space-lg">
-    
+
     <!-- Header: Tactical Command Bar -->
     <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md pt-space-md pb-space-sm border-b border-surface-container-high">
       <div class="flex flex-col gap-space-xs">
         <div class="flex items-center gap-space-xs mb-1">
-          <span class="font-label-caps text-label-caps text-primary tracking-[0.2em] uppercase">Audit Archive // Buffer CH-09</span>
+          <span class="font-label-caps text-label-caps text-primary tracking-[0.2em] uppercase">Audit Archive // MSMICS</span>
           <span class="h-1.5 w-1.5 rounded-full bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]"></span>
         </div>
         <div class="flex items-baseline gap-space-sm">
           <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-bold">Activity Log</h1>
-          <span class="font-telemetry-sm text-[11px] text-outline font-bold tracking-widest px-2 py-0.5 rounded bg-surface-container-lowest border border-surface-container">RUN_SESSION #4489-A</span>
+          <span class="font-telemetry-sm text-[11px] text-outline font-bold tracking-widest px-2 py-0.5 rounded bg-surface-container-lowest border border-surface-container">{{ logs|length }} RECORDS</span>
         </div>
         <p class="font-body-md text-body-md text-on-surface-variant max-w-2xl mt-1">
-          Synchronized telemetry timeline recording actuator states, configuration changes, and automated rule executions.
+          Synchronized telemetry timeline recording actuator states, configuration changes, node connectivity, and automated rule executions.
         </p>
       </div>
-      
+
       <div class="flex flex-wrap items-center gap-space-sm">
-        <button onclick="promptClearBuffer()" class="flex items-center gap-space-xs px-space-md py-2.5 rounded-lg border border-surface-container-highest hover:bg-error/10 hover:border-error/30 hover:text-error text-on-surface transition-all active:scale-95 shadow-sm font-headline-sm text-headline-sm font-bold">
+        <button onclick="promptClearBuffer()" class="flex items-center gap-space-xs px-space-md py-2.5 rounded-lg border border-surface-container-highest hover:bg-error/10 hover:border-error/30 hover:text-error text-on-surface transition-all active:scale-95 shadow-sm font-headline-sm text-headline-sm font-bold cursor-pointer">
           <span class="material-symbols-outlined text-[18px] text-error">delete_forever</span>
           <span>Clear Buffer</span>
         </button>
@@ -43,21 +43,22 @@
       <!-- Search Input -->
       <div class="relative flex-1 min-w-[250px]">
         <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">search</span>
-        <input class="w-full bg-surface-container-lowest pl-9 pr-3 py-1.5 rounded-md text-on-surface font-telemetry-sm text-telemetry-sm focus:outline-none focus:border-primary border border-transparent placeholder:text-outline transition-colors shadow-inner" 
+        <input class="w-full bg-surface-container-lowest pl-9 pr-14 py-1.5 rounded-md text-on-surface font-telemetry-sm text-telemetry-sm focus:outline-none focus:border-primary border border-transparent placeholder:text-outline transition-colors shadow-inner"
           id="eventSearchInput" oninput="filterLogs()" placeholder="Search identifiers, trigger logic, or payload data..." type="text">
         <div class="absolute inset-y-0 right-0 pr-space-sm flex items-center pointer-events-none">
-          <span class="font-label-caps text-[9px] bg-surface-container-high border border-surface-container-highest text-outline px-1.5 py-0.5 rounded">⌘K</span>
+          <span id="searchShortcutBadge" class="font-label-caps text-[9px] bg-surface-container-high border border-surface-container-highest text-outline px-1.5 py-0.5 rounded">Ctrl+K</span>
         </div>
       </div>
-      
+
       <div class="w-px h-6 bg-surface-container-highest hidden lg:block mx-1"></div>
-      
+
       <!-- Filters -->
       <div class="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0" id="filterButtonGroup">
         <button class="filter-pill px-space-md py-1.5 rounded-md bg-surface-container-highest text-primary shadow-inner font-label-caps text-label-caps font-bold transition-all whitespace-nowrap" onclick="selectCategory('ALL', this)">ALL EVENTS</button>
         <button class="filter-pill px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap" onclick="selectCategory('USER_ACTION', this)">USER ACTIONS</button>
         <button class="filter-pill px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap" onclick="selectCategory('AUTOMATION', this)">AUTOMATION RULES</button>
-        <button class="filter-pill px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap" onclick="selectCategory('CONFIG', this)">SYSTEM CONFIG</button>
+        <button class="filter-pill px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap" onclick="selectCategory('CONFIG', this)">CONFIG</button>
+        <button class="filter-pill px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap" onclick="selectCategory('SYSTEM', this)">SYSTEM</button>
         <button class="filter-pill px-space-md py-1.5 rounded-md text-error hover:brightness-110 font-label-caps text-label-caps transition-all whitespace-nowrap" onclick="selectCategory('ERROR', this)">ERRORS / FAULTS</button>
       </div>
     </div>
@@ -70,7 +71,7 @@
           <span>FILTER: <strong class="text-primary tracking-wider" id="activeFilterLabel">ALL EVENTS</strong></span>
         </div>
         <span class="text-surface-container-highest">|</span>
-        <div>POOL: <strong class="text-on-surface tracking-wider">SHM_RING_0</strong></div>
+        <div>STORAGE: <strong class="text-on-surface tracking-wider">SQLITE_ARCHIVE</strong></div>
       </div>
       <div class="flex items-center gap-space-sm">
         <span class="text-on-surface font-label-caps text-[10px] tracking-widest font-bold" id="resultCountLabel">SHOWING 0 EVENTS</span>
@@ -93,16 +94,29 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-surface-container-highest" id="activityTableBody">
-            
+
             {% for log in logs %}
-              <!-- Dynamic Theming based on Category and Severity -->
-              {% set cat_color = 'primary' if log.category == 'USER_ACTION' else ('tertiary' if log.category == 'AUTOMATION' else ('error' if log.category == 'ERROR' else 'outline')) %}
-              {% set cat_icon = 'person' if log.category == 'USER_ACTION' else ('smart_toy' if log.category == 'AUTOMATION' else ('warning' if log.category == 'ERROR' else 'memory')) %}
-              
+              {% if log.category == 'USER_ACTION' %}
+                {% set cat_color = 'primary' %} {% set cat_icon = 'person' %}
+              {% elif log.category == 'AUTOMATION' %}
+                {% set cat_color = 'tertiary' %} {% set cat_icon = 'smart_toy' %}
+              {% elif log.category == 'ERROR' %}
+                {% set cat_color = 'error' %} {% set cat_icon = 'warning' %}
+              {% elif log.category == 'SYSTEM' %}
+                {% set cat_color = 'secondary' %} {% set cat_icon = 'dns' %}
+              {% else %}
+                {% set cat_color = 'outline' %} {% set cat_icon = 'memory' %}
+              {% endif %}
+
               {% set sev_color = 'primary' if log.severity == 'INFO' else ('tertiary' if log.severity == 'SUCCESS' else ('secondary' if log.severity == 'WARNING' else 'error')) %}
 
-              <tr class="log-row hover:bg-surface-container-low transition-colors group" data-category="{{ log.category }}">
-                
+              <tr class="log-row hover:bg-surface-container-low transition-colors group"
+                  data-category="{{ log.category }}"
+                  data-timestamp="{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}"
+                  data-source="{{ log.source }}"
+                  data-message="{{ log.message }}"
+                  data-severity="{{ log.severity }}">
+
                 <!-- Timestamp -->
                 <td class="py-space-md px-space-md whitespace-nowrap">
                   <div class="flex flex-col">
@@ -110,7 +124,7 @@
                     <span class="font-telemetry-sm text-[10px] text-outline font-bold tracking-wider">{{ log.timestamp.strftime('%Y-%m-%d') }}</span>
                   </div>
                 </td>
-                
+
                 <!-- SYS EVENT (Category) -->
                 <td class="py-space-md px-space-md whitespace-nowrap">
                   <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-{{ cat_color }}/20 bg-{{ cat_color }}/10 text-{{ cat_color }} font-label-caps text-[9px] tracking-wider font-bold">
@@ -118,7 +132,7 @@
                     {{ log.category }}
                   </span>
                 </td>
-                
+
                 <!-- SOURCE -->
                 <td class="py-space-md px-space-md whitespace-nowrap">
                   <div class="flex items-center gap-1 mb-0.5">
@@ -126,7 +140,7 @@
                     <span class="font-telemetry-sm text-[12px] text-on-surface font-bold">{{ log.source }}</span>
                   </div>
                 </td>
-                
+
                 <!-- PAYLOAD / MESSAGE -->
                 <td class="py-space-md px-space-md">
                   <div class="flex flex-col gap-1">
@@ -135,17 +149,17 @@
                     </p>
                   </div>
                 </td>
-                
+
                 <!-- STATUS (Severity) -->
                 <td class="py-space-md px-space-md whitespace-nowrap">
                   <span class="font-label-caps text-[9px] px-1.5 py-0.5 rounded border border-{{ sev_color }}/20 bg-{{ sev_color }}/10 text-{{ sev_color }} font-bold tracking-widest flex items-center gap-1 w-fit">
                     <span class="w-1 h-1 rounded-full bg-{{ sev_color }}"></span> {{ log.severity }}
                   </span>
                 </td>
-                
+
                 <!-- Action (Delete Row) -->
                 <td class="py-space-md px-space-md text-right whitespace-nowrap">
-                  <button onclick="promptDeleteLog({{ log.id }})" class="w-7 h-7 rounded border border-surface-container-highest bg-surface-container flex items-center justify-center text-outline hover:text-error hover:border-error/50 transition-colors ml-auto shadow-sm" title="Delete Record">
+                  <button onclick="promptDeleteLog({{ log.id }})" class="w-7 h-7 rounded border border-surface-container-highest bg-surface-container flex items-center justify-center text-outline hover:text-error hover:border-error/50 transition-colors ml-auto shadow-sm cursor-pointer" title="Delete Record">
                     <span class="material-symbols-outlined text-[16px]">delete</span>
                   </button>
                 </td>
@@ -161,7 +175,7 @@
           </tbody>
         </table>
       </div>
-      
+
       <!-- Pagination Footer -->
       <div class="bg-surface-container-low border-t border-surface-container px-space-md py-space-sm flex flex-col sm:flex-row items-center justify-between gap-space-md font-telemetry-sm text-[11px] font-bold tracking-wider">
         <div class="flex items-center gap-space-sm text-outline">
@@ -182,7 +196,7 @@
           <button id="btnPrev" onclick="goToPage('prev')" class="w-7 h-7 flex items-center justify-center rounded border border-surface-container-highest bg-surface-container hover:bg-surface-container-high hover:border-primary/30 text-on-surface disabled:opacity-30 disabled:pointer-events-none transition-all">
             <span class="material-symbols-outlined text-[16px]">chevron_left</span>
           </button>
-          
+
           <div class="flex items-center justify-center min-w-[80px] bg-surface-container-lowest border border-surface-container rounded h-7 text-primary shadow-inner" id="pageNumbersContainer">
             <span>PG 1 / 1</span>
           </div>
@@ -220,38 +234,38 @@
 <div class="fixed inset-0 z-50 hidden bg-background/80 backdrop-blur-sm flex items-center justify-center p-space-md" id="exportModal">
   <div class="bg-surface-container-low border border-primary/20 rounded-xl shadow-[0_0_40px_rgba(0,240,255,0.1)] max-w-md w-full flex flex-col relative overflow-hidden">
     <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50"></div>
-    
+
     <div class="flex items-center justify-between p-space-md border-b border-surface-container bg-surface-container-lowest">
       <div class="flex items-center gap-space-sm">
         <span class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-primary border border-surface-container-highest shadow-inner">
           <span class="material-symbols-outlined text-[20px]">sim_card_download</span>
         </span>
-        <h3 class="font-headline-md text-headline-md text-on-surface font-bold">Compile Export</h3>
+        <h3 class="font-headline-md text-headline-md text-on-surface font-bold">Export Activity Log</h3>
       </div>
       <button class="text-on-surface-variant hover:text-error transition-colors" onclick="closeExportModal()">
         <span class="material-symbols-outlined text-[20px]">close</span>
       </button>
     </div>
-    
+
     <div class="p-space-lg flex flex-col gap-space-md">
       <p class="font-body-sm text-body-sm text-on-surface-variant">
-        Compiling active buffer contents into ISO standard comma-separated variable sequence.
+        Exporting <strong id="exportRowCount" class="text-on-surface">0</strong> matching event(s) from the current filter view into standard CSV format.
       </p>
       <div class="flex flex-col gap-1">
-        <span class="font-label-caps text-[9px] text-outline font-bold tracking-widest uppercase">OUTPUT DESTINATION</span>
+        <span class="font-label-caps text-[9px] text-outline font-bold tracking-widest uppercase">OUTPUT FILENAME</span>
         <div class="bg-surface-container-lowest p-space-sm rounded font-telemetry-sm text-[11px] text-primary border border-surface-container shadow-inner flex items-center gap-2">
           <span class="material-symbols-outlined text-[16px]">description</span>
-          VoltPulse_activity_log.csv
+          MSMICS_activity_log.csv
         </div>
       </div>
     </div>
 
     <div class="flex items-center gap-space-sm p-space-md border-t border-surface-container bg-surface-container-lowest">
       <button class="flex-1 px-4 py-2.5 rounded-lg border border-surface-container-highest text-on-surface hover:bg-surface-container transition-colors font-headline-sm text-headline-sm font-bold" onclick="closeExportModal()">
-        Abort
+        Cancel
       </button>
       <button class="flex-1 px-4 py-2.5 rounded-lg bg-primary text-background font-headline-sm text-headline-sm font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all flex justify-center items-center gap-2" onclick="downloadAndDismiss()">
-        <span class="material-symbols-outlined text-[18px]">download</span> Execute
+        <span class="material-symbols-outlined text-[18px]">download</span> Download
       </button>
     </div>
   </div>
@@ -265,18 +279,38 @@
   let filteredRows = [];
   let currentPage = 1;
   let rowsPerPage = 25;
-  
-  // Deletion logic variables
+
   let logToDeleteId = null;
   let isClearingAll = false;
 
   document.addEventListener('DOMContentLoaded', () => {
     allRows = Array.from(document.querySelectorAll('#activityTableBody .log-row'));
-    
+
     const selectElem = document.getElementById('rowsPerPageSelect');
     if (selectElem) rowsPerPage = parseInt(selectElem.value, 10);
 
+    // Show OS-appropriate shortcut badge
+    const badge = document.getElementById('searchShortcutBadge');
+    if (badge && /Mac|iPhone|iPad/i.test(navigator.platform || '')) {
+      badge.textContent = '⌘K';
+    }
+
     filterLogs();
+  });
+
+  // --- Keyboard Shortcuts (Ctrl+K / ⌘K to focus search, Esc to close modals) ---
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      const input = document.getElementById('eventSearchInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    } else if (e.key === 'Escape') {
+      closeDeleteModal();
+      closeExportModal();
+    }
   });
 
   // --- Deletion Logic ---
@@ -332,25 +366,27 @@
   // --- Filtering & Pagination ---
   function selectCategory(category, buttonElement) {
     currentCategory = category;
-    
+
     document.querySelectorAll('.filter-pill').forEach(btn => {
-      btn.classList.remove('bg-surface-container-highest', 'text-primary', 'shadow-inner');
-      btn.classList.add('text-on-surface-variant');
-      if(btn.innerText.includes('ERRORS')) {
-         btn.classList.replace('text-on-surface-variant', 'text-error');
+      btn.classList.remove('bg-surface-container-highest', 'text-primary', 'shadow-inner', 'font-bold');
+      if (btn.innerText.includes('ERRORS')) {
+        btn.classList.add('text-error');
+        btn.classList.remove('text-on-surface-variant');
+      } else {
+        btn.classList.add('text-on-surface-variant');
       }
     });
-    
-    buttonElement.classList.add('bg-surface-container-highest', 'text-primary', 'shadow-inner');
+
+    buttonElement.classList.add('bg-surface-container-highest', 'text-primary', 'shadow-inner', 'font-bold');
     buttonElement.classList.remove('text-on-surface-variant', 'text-error');
-    
+
     document.getElementById('activeFilterLabel').innerText = buttonElement.innerText.toUpperCase();
     filterLogs();
   }
 
   function filterLogs() {
     const query = document.getElementById('eventSearchInput').value.toLowerCase();
-    
+
     filteredRows = allRows.filter(row => {
       const rowCategory = row.getAttribute('data-category');
       const textContent = row.textContent.toLowerCase();
@@ -366,7 +402,7 @@
   function renderTable() {
     const totalFiltered = filteredRows.length;
     const totalPages = Math.ceil(totalFiltered / rowsPerPage) || 1;
-    
+
     if (currentPage < 1) currentPage = 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
@@ -379,11 +415,11 @@
     paginatedRows.forEach(row => row.style.display = '');
 
     document.getElementById('resultCountLabel').innerText = `SHOWING ${totalFiltered} EVENTS`;
-    
+
     const displayStart = totalFiltered === 0 ? 0 : startIndex + 1;
     const displayEnd = Math.min(endIndex, totalFiltered);
     document.getElementById('paginationRangeText').innerText = `Viewing ${displayStart} - ${displayEnd} of ${totalFiltered}`;
-    
+
     document.getElementById('pageNumbersContainer').innerHTML = `<span>PG ${currentPage} / ${totalPages}</span>`;
 
     document.getElementById('btnFirst').disabled = currentPage === 1;
@@ -395,29 +431,38 @@
   function changeRowsPerPage() {
     const select = document.getElementById('rowsPerPageSelect');
     rowsPerPage = parseInt(select.value, 10);
-    currentPage = 1; 
+    currentPage = 1;
     renderTable();
   }
 
   function goToPage(action) {
     const totalPages = Math.ceil(filteredRows.length / rowsPerPage) || 1;
-    
+
     if (action === 'first') currentPage = 1;
     else if (action === 'last') currentPage = totalPages;
     else if (action === 'prev' && currentPage > 1) currentPage--;
     else if (action === 'next' && currentPage < totalPages) currentPage++;
-    
+
     renderTable();
   }
 
   function resetFilters() {
     document.getElementById('eventSearchInput').value = '';
-    const allEventsBtn = document.querySelector('.filter-pill'); 
+    const allEventsBtn = document.querySelector('.filter-pill');
     if (allEventsBtn) selectCategory('ALL', allEventsBtn);
   }
 
-  // --- Export Modal ---
+  // --- Real CSV Export (exports all currently filtered rows) ---
+  function escapeCsvCell(val) {
+    const str = val === null || val === undefined ? '' : String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
   function triggerCsvExport() {
+    document.getElementById('exportRowCount').textContent = filteredRows.length;
     document.getElementById('exportModal').classList.remove('hidden');
   }
 
@@ -426,21 +471,40 @@
   }
 
   function downloadAndDismiss() {
-    const csvContent = "data:text/csv;charset=utf-8,Timestamp,Category,Source,Message,Severity\n"
-      + "14:28:10,AUTOMATION,Thermal Rule 1,Relay 1 Cooling Fan switched ON automatically,SUCCESS\n";
-    
-    const encodedUri = encodeURI(csvContent);
+    if (!filteredRows.length) {
+      closeExportModal();
+      showToast("No matching activity logs to export.", "error");
+      return;
+    }
+
+    const lines = ["Timestamp (UTC),Category,Source,Message,Severity"];
+    filteredRows.forEach(row => {
+      const cols = [
+        row.dataset.timestamp || '',
+        row.dataset.category || '',
+        row.dataset.source || '',
+        row.dataset.message || '',
+        row.dataset.severity || ''
+      ].map(escapeCsvCell);
+      lines.push(cols.join(','));
+    });
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "VoltPulse_activity_log.csv");
+    link.href = url;
+    link.download = "MSMICS_activity_log.csv";
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
     closeExportModal();
+    showToast(`Exported ${filteredRows.length} log entries to CSV.`, "success");
   }
 
   // --- Custom Toast ---
-  function showToast(msg, type="success") {
+  function showToast(msg, type = "success") {
     let toast = document.getElementById('dynamic-toast');
     let toastMsg = document.getElementById('dynamic-toast-message');
     let icon = document.getElementById('dynamic-toast-icon');
@@ -449,15 +513,15 @@
       toast = document.createElement('div');
       toast.id = 'dynamic-toast';
       toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
-      
+
       icon = document.createElement('span');
       icon.id = 'dynamic-toast-icon';
       icon.className = 'material-symbols-outlined text-[20px]';
-      
+
       toastMsg = document.createElement('span');
       toastMsg.id = 'dynamic-toast-message';
       toastMsg.className = 'font-telemetry-sm text-[11px] text-on-surface font-bold tracking-wide';
-      
+
       toast.appendChild(icon);
       toast.appendChild(toastMsg);
       document.body.appendChild(toast);

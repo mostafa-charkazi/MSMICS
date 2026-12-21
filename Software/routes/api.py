@@ -562,7 +562,7 @@ def get_sensor_history(identifier):
     except ValueError:
         samples = 100
 
-    if start_time_str or end_time_str:
+    if start_time_str and end_time_str:
         readings = query.order_by(SensorReading.timestamp.asc()).limit(samples).all()
     else:
         readings = query.order_by(SensorReading.timestamp.desc()).limit(samples).all()
@@ -571,7 +571,6 @@ def get_sensor_history(identifier):
     timestamps = [r.timestamp.strftime("%Y-%m-%d %H:%M:%S") for r in readings]
     values = [r.value for r in readings]
 
-    # Active automation rules targeting this sensor for chart threshold overlays
     rules = (
         AutomationRule.query.filter_by(source_sensor_id=sensor.id, is_active=True)
         .order_by(AutomationRule.id)

@@ -17,7 +17,7 @@
         </div>
         <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-bold">Analytics & Trends</h1>
         <p class="font-body-md text-body-md text-on-surface-variant max-w-2xl mt-1">
-          Real-time SSE streaming, dual-sensor comparison, moving average smoothing, and automation threshold inspection.
+          Real-time SSE streaming, dual-sensor comparison, moving average filtering, and automation threshold inspection.
         </p>
       </div>
 
@@ -32,9 +32,9 @@
         <!-- Export CSV -->
         <button onclick="exportChartCsv()"
           class="flex items-center gap-1.5 px-space-md py-2.5 rounded-lg border border-surface-container-highest bg-surface-container hover:bg-surface-container-high hover:text-primary text-on-surface font-headline-sm text-headline-sm font-bold transition-all cursor-pointer shadow-sm"
-          title="Export plotted data as CSV">
+          title="Export currently visible chart series and zoomed range as CSV">
           <span class="material-symbols-outlined text-[18px]">table_view</span>
-          <span>CSV</span>
+          <span>Export CSV</span>
         </button>
 
         <!-- Export PNG -->
@@ -47,7 +47,7 @@
       </div>
     </div>
 
-    <!-- Live KPI Summary Strip (Primary Sensor) -->
+    <!-- Live KPI Summary Strip (Updates on Stream & Zoom) -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-space-sm">
       <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
         <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">CURRENT</span>
@@ -152,29 +152,38 @@
     <div class="w-full flex flex-wrap items-center justify-between gap-space-sm bg-surface-container-low px-space-md py-2.5 rounded-xl border border-surface-container shadow-sm">
 
       <!-- Quick Time Presets -->
-      <div class="flex items-center gap-1.5 flex-wrap">
+      <div class="flex items-center gap-1.5 flex-wrap" id="presetButtonGroup">
         <span class="font-label-caps text-[10px] text-outline uppercase mr-1">PRESET:</span>
-        <button onclick="applyTimePreset(5)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">5m</button>
-        <button onclick="applyTimePreset(15)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">15m</button>
-        <button onclick="applyTimePreset(60)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">1h</button>
-        <button onclick="applyTimePreset(1440)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">24h</button>
-        <button onclick="resetFilters()" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-error/15 hover:text-error border border-surface-container text-outline font-telemetry-sm text-xs transition-colors" title="Clear time range">Latest</button>
+        <button data-preset="5" onclick="applyTimePreset(5)" class="preset-btn px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">5m</button>
+        <button data-preset="15" onclick="applyTimePreset(15)" class="preset-btn px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">15m</button>
+        <button data-preset="60" onclick="applyTimePreset(60)" class="preset-btn px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">1h</button>
+        <button data-preset="1440" onclick="applyTimePreset(1440)" class="preset-btn px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">24h</button>
+        <button data-preset="latest" onclick="resetFilters()" class="preset-btn px-2.5 py-1 rounded bg-primary/15 text-primary border border-primary/40 font-telemetry-sm text-xs font-bold transition-colors" title="Show latest samples">Latest</button>
       </div>
 
       <!-- Analysis Overlays & Zoom -->
       <div class="flex flex-wrap items-center gap-space-md">
-        <!-- Moving Average (SMA) Toggle -->
-        <div class="flex items-center gap-2">
+        <!-- Moving Average Controls -->
+        <div class="flex items-center gap-2 flex-wrap">
           <label class="flex items-center gap-2 cursor-pointer select-none">
-            <input type="checkbox" id="smaToggle" onchange="rebuildChartOverlays()" class="accent-primary w-4 h-4 cursor-pointer">
-            <span class="font-label-caps text-[10px] text-on-surface tracking-wider">SMA TREND</span>
+            <input type="checkbox" id="movingAverageToggle" onchange="onMovingAverageToggle()" class="accent-primary w-4 h-4 cursor-pointer">
+            <span class="font-label-caps text-[10px] text-on-surface tracking-wider">MOVING AVERAGE</span>
           </label>
-          <select id="smaWindow" onchange="rebuildChartOverlays()"
-            class="bg-surface-container-lowest text-on-surface border border-surface-container px-2 py-0.5 rounded text-xs font-telemetry-sm focus:outline-none">
+          <select id="movingAverageWindow" onchange="rebuildChartOverlays()"
+            class="bg-surface-container-lowest text-on-surface border border-surface-container px-2 py-0.5 rounded text-xs font-telemetry-sm focus:outline-none cursor-pointer">
             <option value="5">5 pt</option>
             <option value="10" selected>10 pt</option>
             <option value="20">20 pt</option>
+            <option value="50">50 pt</option>
           </select>
+
+          <!-- Moving Average Only Toggle Button -->
+          <button id="movingAverageOnlyBtn" type="button" onclick="toggleMovingAverageOnly()"
+            class="flex items-center gap-1 px-2.5 py-1 rounded border border-surface-container-highest bg-surface-container-lowest hover:border-tertiary/60 hover:text-tertiary text-on-surface-variant font-label-caps text-[10px] tracking-wider transition-all cursor-pointer"
+            title="Show only the Moving Average curve and hide raw primary noise">
+            <span class="material-symbols-outlined text-[14px]">show_chart</span>
+            <span>Moving Average Only</span>
+          </button>
         </div>
 
         <div class="w-px h-5 bg-surface-container-highest hidden sm:block"></div>
@@ -190,21 +199,39 @@
 
         <!-- Reset Zoom -->
         <button onclick="resetChartZoom()"
-          class="flex items-center gap-1.5 px-3 py-1 rounded bg-surface-container-highest hover:bg-primary/20 hover:text-primary text-on-surface font-telemetry-sm text-xs font-bold transition-colors">
+          class="flex items-center gap-1.5 px-3 py-1 rounded bg-surface-container-highest hover:bg-primary/20 hover:text-primary text-on-surface font-telemetry-sm text-xs font-bold transition-colors cursor-pointer">
           <span class="material-symbols-outlined text-[15px]">zoom_out_map</span>
           <span>Reset Zoom</span>
         </button>
       </div>
     </div>
 
-    <!-- Chart Canvas Container -->
-    <div class="w-full bg-surface-container-lowest border border-surface-container rounded-xl shadow-xl p-space-lg h-[500px] flex items-center justify-center relative overflow-hidden">
-      <div id="loadingOverlay" class="absolute inset-0 bg-background/50 backdrop-blur-sm z-20 flex flex-col items-center justify-center hidden rounded-xl">
-        <span class="material-symbols-outlined text-primary text-4xl animate-spin mb-2">sync</span>
-        <span class="text-primary font-telemetry-sm font-bold tracking-wider">FETCHING ARCHIVE...</span>
+    <!-- Chart Canvas Card with Telemetry Status Header -->
+    <div class="w-full bg-surface-container-lowest border border-surface-container rounded-xl shadow-xl flex flex-col overflow-hidden">
+      <!-- Compact Chart Metadata Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-space-md py-2 bg-surface-container-low/60 border-b border-surface-container font-telemetry-sm text-[11px] text-on-surface-variant">
+        <div class="flex flex-wrap items-center gap-3">
+          <span>SAMPLES: <strong id="meta-samples" class="text-on-surface">0</strong></span>
+          <span class="text-surface-container-highest">|</span>
+          <span>SERIES: <strong id="meta-mode" class="text-primary">Raw Signal</strong></span>
+          <span id="meta-zoom-badge" class="hidden px-2 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold">ZOOMED VIEW (KPIs & CSV FILTERED)</span>
+        </div>
+        <span class="text-[10px] text-outline">Scroll to zoom • Drag to select window • Ctrl+Drag to pan • Click legend to toggle series</span>
       </div>
 
-      <canvas id="telemetryChart" class="w-full h-full cursor-crosshair"></canvas>
+      <!-- Canvas Area -->
+      <div class="w-full p-space-lg h-[500px] flex items-center justify-center relative overflow-hidden">
+        <div id="loadingOverlay" class="absolute inset-0 bg-background/50 backdrop-blur-sm z-20 flex flex-col items-center justify-center hidden">
+          <span class="material-symbols-outlined text-primary text-4xl animate-spin mb-2">sync</span>
+          <span class="text-primary font-telemetry-sm font-bold tracking-wider">FETCHING ARCHIVE...</span>
+        </div>
+
+        <div id="emptyStateBanner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-10 px-4 py-1.5 rounded-full bg-surface-container border border-surface-container-highest text-on-surface-variant font-telemetry-sm text-xs shadow-md pointer-events-none">
+          No readings recorded in this time window yet.
+        </div>
+
+        <canvas id="telemetryChart" class="w-full h-full cursor-crosshair"></canvas>
+      </div>
     </div>
 
   </div>
@@ -218,6 +245,8 @@
   let telemetryChart = null;
   let eventSource = null;
   let isLiveStreaming = false;
+  let movingAverageOnly = false;
+  let activePreset = 'latest';
 
   const chartState = {
     primaryId: '',
@@ -234,7 +263,7 @@
     compareValues: [],
   };
 
-  // --- 8. Theme-Aware Chart Palette ---
+  // --- Theme-Aware Chart Palette ---
   function getChartPalette() {
     const isDark = document.documentElement.classList.contains('dark');
     if (isDark) {
@@ -243,10 +272,18 @@
         primaryFillTop: 'rgba(0, 240, 255, 0.35)',
         primaryFillBottom: 'rgba(0, 240, 255, 0.0)',
         secondary: '#B4C5FF',
-        sma: '#4EDEA3',
-        threshold: '#FFB4AB',
-        thresholdBg: 'rgba(147, 0, 10, 0.85)',
-        thresholdText: '#FFDAD6',
+        movingAverage: '#4EDEA3',
+        movingAverageFillTop: 'rgba(78, 222, 163, 0.30)',
+        movingAverageFillBottom: 'rgba(78, 222, 163, 0.0)',
+        thresholdCritical: '#FFB4AB',
+        thresholdCriticalBg: 'rgba(147, 0, 10, 0.88)',
+        thresholdCriticalText: '#FFDAD6',
+        thresholdNormal: '#FBBF24',
+        thresholdNormalBg: 'rgba(120, 53, 15, 0.88)',
+        thresholdNormalText: '#FEF3C7',
+        thresholdLow: '#94A3B8',
+        thresholdLowBg: 'rgba(51, 65, 85, 0.88)',
+        thresholdLowText: '#E2E8F0',
         grid: '#2A2D31',
         text: '#B9CACB',
         pointBg: '#0F131C',
@@ -260,10 +297,18 @@
       primaryFillTop: 'rgba(9, 76, 178, 0.25)',
       primaryFillBottom: 'rgba(9, 76, 178, 0.0)',
       secondary: '#6D5E00',
-      sma: '#006970',
-      threshold: '#BA1A1A',
-      thresholdBg: 'rgba(186, 26, 26, 0.90)',
-      thresholdText: '#FFFFFF',
+      movingAverage: '#006970',
+      movingAverageFillTop: 'rgba(0, 105, 112, 0.22)',
+      movingAverageFillBottom: 'rgba(0, 105, 112, 0.0)',
+      thresholdCritical: '#BA1A1A',
+      thresholdCriticalBg: 'rgba(186, 26, 26, 0.92)',
+      thresholdCriticalText: '#FFFFFF',
+      thresholdNormal: '#B45309',
+      thresholdNormalBg: 'rgba(180, 83, 9, 0.92)',
+      thresholdNormalText: '#FFFFFF',
+      thresholdLow: '#475569',
+      thresholdLowBg: 'rgba(71, 85, 105, 0.90)',
+      thresholdLowText: '#FFFFFF',
       grid: '#E0DBD0',
       text: '#44474F',
       pointBg: '#FFFFFF',
@@ -273,7 +318,7 @@
     };
   }
 
-  // --- Custom Plugin 1: Solid Theme Background (for clean PNG export) ---
+  // --- Custom Plugin 1: Solid Theme Background (clean PNG export) ---
   const canvasBackgroundPlugin = {
     id: 'canvasBackground',
     beforeDraw(chart, args, opts) {
@@ -286,7 +331,7 @@
     },
   };
 
-  // --- 4. Automation Rule Threshold Overlay Plugin ---
+  // --- Custom Plugin 2: Automation Rule Threshold Lines (Priority Colored + Collision Safe) ---
   const comparatorSymbol = {
     gt: '>', '>': '>',
     gte: '≥', '>=': '≥',
@@ -309,14 +354,35 @@
       const ctx = chart.ctx;
       ctx.save();
 
-      chartState.primaryRules.forEach((rule) => {
-        const yPx = yScale.getPixelForValue(rule.threshold_value);
-        if (yPx < top || yPx > bottom) return;
+      // Sort rules from highest threshold (top) to lowest (bottom) to prevent label collisions
+      const sortedRules = [...chartState.primaryRules].sort(
+        (a, b) => Number(b.threshold_value) - Number(a.threshold_value)
+      );
+      const placedBottoms = [];
+
+      sortedRules.forEach((rule) => {
+        const yPx = yScale.getPixelForValue(Number(rule.threshold_value));
+        if (yPx < top - 1 || yPx > bottom + 1) return;
+
+        const prio = String(rule.priority || 'NORMAL').toUpperCase();
+        let strokeColor = palette.thresholdNormal;
+        let bgColor = palette.thresholdNormalBg;
+        let textColor = palette.thresholdNormalText;
+
+        if (prio === 'CRITICAL') {
+          strokeColor = palette.thresholdCritical;
+          bgColor = palette.thresholdCriticalBg;
+          textColor = palette.thresholdCriticalText;
+        } else if (prio === 'LOW') {
+          strokeColor = palette.thresholdLow;
+          bgColor = palette.thresholdLowBg;
+          textColor = palette.thresholdLowText;
+        }
 
         ctx.beginPath();
         ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = palette.threshold;
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = strokeColor;
         ctx.moveTo(left, yPx);
         ctx.lineTo(right, yPx);
         ctx.stroke();
@@ -324,7 +390,7 @@
 
         const compKey = String(rule.comparator || '').toLowerCase();
         const sym = comparatorSymbol[compKey] || rule.comparator;
-        const pwmSuffix = rule.target_command === 'on' && rule.target_pwm != null ? ` ${rule.target_pwm}%` : '';
+        const pwmSuffix = rule.target_command === 'on' && rule.target_pwm != null ? ` (${rule.target_pwm}%)` : '';
         const label = `${rule.rule_name}: ${sym} ${rule.threshold_value}${chartState.primaryUnit} → ${rule.actuator_name} ${String(rule.target_command).toUpperCase()}${pwmSuffix}`;
 
         ctx.font = '600 10px "JetBrains Mono", monospace';
@@ -332,22 +398,31 @@
         const padX = 6;
         const boxH = 16;
         const boxX = left + 8;
-        const boxY = Math.max(top + 2, yPx - boxH - 3);
+        let boxY = Math.max(top + 2, yPx - boxH - 3);
 
-        ctx.fillStyle = palette.thresholdBg;
-        ctx.fillRect(boxX, boxY, textWidth + padX * 2, boxH);
+        // Nudge label down if it collides with an earlier label box
+        for (const prevBottom of placedBottoms) {
+          if (boxY < prevBottom + 2) {
+            boxY = prevBottom + 2;
+          }
+        }
+        if (boxY + boxH <= bottom - 2) {
+          placedBottoms.push(boxY + boxH);
+          ctx.fillStyle = bgColor;
+          ctx.fillRect(boxX, boxY, textWidth + padX * 2, boxH);
 
-        ctx.fillStyle = palette.thresholdText;
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, boxX + padX, boxY + boxH / 2);
+          ctx.fillStyle = textColor;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, boxX + padX, boxY + boxH / 2);
+        }
       });
 
       ctx.restore();
     },
   };
 
-  // --- 5. Simple Moving Average (SMA) ---
-  function computeSMA(values, windowSize) {
+  // --- Moving Average Calculation ---
+  function computeMovingAverage(values, windowSize) {
     const out = [];
     for (let i = 0; i < values.length; i++) {
       if (values[i] === null || values[i] === undefined) {
@@ -367,19 +442,93 @@
     return out;
   }
 
-  // --- 3. Live KPI Summary Calculation ---
+  // --- Y-Axis Auto-Expansion so Rule Thresholds are ALWAYS visible (even on 5m/15m/1h) ---
+  function computePrimaryYBounds(primaryData, movingAvgData) {
+    const showThresholds = document.getElementById('thresholdToggle').checked;
+    if (!showThresholds || !chartState.primaryRules.length) {
+      return { suggestedMin: undefined, suggestedMax: undefined };
+    }
+
+    const nums = [];
+    if (!movingAverageOnly) {
+      primaryData.forEach((v) => { if (v !== null && Number.isFinite(v)) nums.push(v); });
+    }
+    if (movingAvgData) {
+      movingAvgData.forEach((v) => { if (v !== null && Number.isFinite(v)) nums.push(v); });
+    }
+    chartState.primaryRules.forEach((r) => {
+      const t = Number(r.threshold_value);
+      if (Number.isFinite(t)) nums.push(t);
+    });
+
+    if (!nums.length) {
+      return { suggestedMin: undefined, suggestedMax: undefined };
+    }
+
+    const minVal = Math.min(...nums);
+    const maxVal = Math.max(...nums);
+    const span = maxVal - minVal;
+    const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(maxVal) * 0.15, 0.5);
+
+    return {
+      suggestedMin: Number((minVal - pad).toFixed(3)),
+      suggestedMax: Number((maxVal + pad).toFixed(3)),
+    };
+  }
+
+  // --- Visible X-Axis Slice Helper (for Zoom-Aware KPIs & CSV Export) ---
+  function getVisibleIndexRange(totalLength) {
+    if (!totalLength) return { start: 0, end: -1, isZoomed: false };
+    if (!telemetryChart || !telemetryChart.scales || !telemetryChart.scales.x) {
+      return { start: 0, end: totalLength - 1, isZoomed: false };
+    }
+    const xScale = telemetryChart.scales.x;
+    const rawMin = Number.isFinite(xScale.min) ? xScale.min : 0;
+    const rawMax = Number.isFinite(xScale.max) ? xScale.max : totalLength - 1;
+    const start = Math.max(0, Math.floor(rawMin));
+    const end = Math.min(totalLength - 1, Math.ceil(rawMax));
+    const isZoomed = start > 0 || end < totalLength - 1;
+    return { start, end, isZoomed };
+  }
+
+  // --- Live & Zoom-Aware KPI Calculation ---
   function updateKPIs() {
-    const vals = chartState.primaryValues.filter((v) => v !== null && !Number.isNaN(v));
     const unit = chartState.primaryUnit || '';
     document.querySelectorAll('.kpi-unit').forEach((el) => (el.textContent = unit));
 
-    if (!vals.length) {
+    const { labels, primaryData } = buildMergedSeries();
+    const maEnabled = document.getElementById('movingAverageToggle').checked;
+    const win = parseInt(document.getElementById('movingAverageWindow').value, 10) || 10;
+
+    // If "Moving Average Only" is active, compute KPIs from the Moving Average series
+    const sourceSeries = movingAverageOnly && maEnabled
+      ? computeMovingAverage(primaryData, win)
+      : primaryData;
+
+    const { start, end, isZoomed } = getVisibleIndexRange(labels.length);
+    const zoomBadge = document.getElementById('meta-zoom-badge');
+    if (zoomBadge) zoomBadge.classList.toggle('hidden', !isZoomed);
+
+    const visiblePairs = [];
+    for (let i = start; i <= end; i++) {
+      const v = sourceSeries[i];
+      if (v !== null && v !== undefined && !Number.isNaN(v)) {
+        visiblePairs.push({ ts: labels[i], val: Number(v) });
+      }
+    }
+
+    document.getElementById('meta-samples').textContent = isZoomed
+      ? `${visiblePairs.length} / ${chartState.primaryValues.length}`
+      : `${chartState.primaryValues.length}`;
+
+    if (!visiblePairs.length) {
       ['kpi-current', 'kpi-min', 'kpi-max', 'kpi-mean', 'kpi-std', 'kpi-rate'].forEach(
         (id) => (document.getElementById(id).textContent = '--')
       );
       return;
     }
 
+    const vals = visiblePairs.map((p) => p.val);
     const fmt = (n) => (Math.abs(n) >= 100 ? n.toFixed(1) : n.toFixed(2));
     const current = vals[vals.length - 1];
     const min = Math.min(...vals);
@@ -388,16 +537,15 @@
     const variance = vals.reduce((acc, v) => acc + (v - mean) ** 2, 0) / vals.length;
     const std = Math.sqrt(variance);
 
-    // Rate of change (Δ/min) across up to the last 10 samples
     let rateStr = '0.00';
-    if (chartState.primaryValues.length >= 2) {
-      const endIdx = chartState.primaryValues.length - 1;
+    if (visiblePairs.length >= 2) {
+      const endIdx = visiblePairs.length - 1;
       const startIdx = Math.max(0, endIdx - 10);
-      const tEnd = Date.parse(chartState.primaryTimestamps[endIdx].replace(' ', 'T') + 'Z');
-      const tStart = Date.parse(chartState.primaryTimestamps[startIdx].replace(' ', 'T') + 'Z');
+      const tEnd = Date.parse(visiblePairs[endIdx].ts.replace(' ', 'T') + 'Z');
+      const tStart = Date.parse(visiblePairs[startIdx].ts.replace(' ', 'T') + 'Z');
       const dtMin = (tEnd - tStart) / 60000;
       if (dtMin > 0) {
-        const rate = (chartState.primaryValues[endIdx] - chartState.primaryValues[startIdx]) / dtMin;
+        const rate = (visiblePairs[endIdx].val - visiblePairs[startIdx].val) / dtMin;
         rateStr = (rate >= 0 ? '+' : '') + fmt(rate);
       }
     }
@@ -410,7 +558,7 @@
     document.getElementById('kpi-rate').textContent = rateStr;
   }
 
-  // --- 6. Dual-Sensor Timeline Merge ---
+  // --- Merge Primary + Optional Secondary Timelines ---
   function buildMergedSeries() {
     if (!chartState.compareId || !chartState.compareTimestamps.length) {
       return {
@@ -431,14 +579,59 @@
     return { labels, primaryData, compareData };
   }
 
+  function updateMovingAverageUI() {
+    const maChecked = document.getElementById('movingAverageToggle').checked;
+    const onlyBtn = document.getElementById('movingAverageOnlyBtn');
+    const modeLabel = document.getElementById('meta-mode');
+    const win = document.getElementById('movingAverageWindow').value;
+
+    if (movingAverageOnly) {
+      onlyBtn.className = 'flex items-center gap-1 px-2.5 py-1 rounded border border-tertiary/60 bg-tertiary/15 text-tertiary font-label-caps text-[10px] font-bold tracking-wider transition-all cursor-pointer shadow-sm';
+      if (modeLabel) modeLabel.textContent = `Moving Average Only (${win} pt)`;
+    } else {
+      onlyBtn.className = 'flex items-center gap-1 px-2.5 py-1 rounded border border-surface-container-highest bg-surface-container-lowest hover:border-tertiary/60 hover:text-tertiary text-on-surface-variant font-label-caps text-[10px] tracking-wider transition-all cursor-pointer';
+      if (modeLabel) {
+        modeLabel.textContent = maChecked
+          ? `Raw Signal + Moving Average (${win} pt)`
+          : 'Raw Signal';
+      }
+    }
+  }
+
+  function onMovingAverageToggle() {
+    const maToggle = document.getElementById('movingAverageToggle');
+    if (!maToggle.checked && movingAverageOnly) {
+      movingAverageOnly = false;
+    }
+    updateMovingAverageUI();
+    rebuildChartOverlays();
+    updateKPIs();
+  }
+
+  function toggleMovingAverageOnly() {
+    const maToggle = document.getElementById('movingAverageToggle');
+    movingAverageOnly = !movingAverageOnly;
+    if (movingAverageOnly) {
+      maToggle.checked = true;
+    }
+    updateMovingAverageUI();
+    rebuildChartOverlays();
+    updateKPIs();
+  }
+
   function buildDatasets(ctx, primaryData, compareData) {
     const palette = getChartPalette();
-    const gradient = ctx.createLinearGradient(0, 0, 0, 420);
-    gradient.addColorStop(0, palette.primaryFillTop);
-    gradient.addColorStop(1, palette.primaryFillBottom);
+    const maEnabled = document.getElementById('movingAverageToggle').checked;
+    const win = parseInt(document.getElementById('movingAverageWindow').value, 10) || 10;
+    const datasets = [];
+    let movingAvgData = null;
 
-    const datasets = [
-      {
+    if (!movingAverageOnly) {
+      const gradient = ctx.createLinearGradient(0, 0, 0, 420);
+      gradient.addColorStop(0, palette.primaryFillTop);
+      gradient.addColorStop(1, palette.primaryFillBottom);
+
+      datasets.push({
         label: `${chartState.primaryName} (${chartState.primaryUnit})`,
         data: primaryData,
         yAxisID: 'y',
@@ -453,22 +646,28 @@
         fill: true,
         spanGaps: true,
         tension: 0.25,
-      },
-    ];
+      });
+    }
 
-    if (document.getElementById('smaToggle').checked) {
-      const win = parseInt(document.getElementById('smaWindow').value, 10) || 10;
+    if (maEnabled) {
+      movingAvgData = computeMovingAverage(primaryData, win);
+      const maGradient = ctx.createLinearGradient(0, 0, 0, 420);
+      maGradient.addColorStop(0, palette.movingAverageFillTop);
+      maGradient.addColorStop(1, palette.movingAverageFillBottom);
+
       datasets.push({
-        label: `SMA (${win})`,
-        data: computeSMA(primaryData, win),
+        label: `Moving Average (${win} pt) — ${chartState.primaryName} (${chartState.primaryUnit})`,
+        data: movingAvgData,
         yAxisID: 'y',
-        borderColor: palette.sma,
-        backgroundColor: 'transparent',
-        borderWidth: 2,
-        borderDash: [5, 4],
-        pointRadius: 0,
-        pointHoverRadius: 3,
-        fill: false,
+        borderColor: palette.movingAverage,
+        backgroundColor: movingAverageOnly ? maGradient : 'transparent',
+        borderWidth: movingAverageOnly ? 2.5 : 2,
+        borderDash: movingAverageOnly ? [] : [5, 4],
+        pointBackgroundColor: palette.pointBg,
+        pointBorderColor: palette.movingAverage,
+        pointRadius: movingAverageOnly && movingAvgData.length <= 150 ? 2 : 0,
+        pointHoverRadius: 4,
+        fill: movingAverageOnly,
         spanGaps: true,
         tension: 0.3,
       });
@@ -492,7 +691,7 @@
       });
     }
 
-    return datasets;
+    return { datasets, movingAvgData };
   }
 
   function renderChart() {
@@ -508,20 +707,33 @@
     }
 
     const { labels, primaryData, compareData } = buildMergedSeries();
-    const datasets = buildDatasets(ctx, primaryData, compareData);
+    const { datasets, movingAvgData } = buildDatasets(ctx, primaryData, compareData);
     const hasCompare = Boolean(chartState.compareId && compareData.length);
+    const yBounds = computePrimaryYBounds(primaryData, movingAvgData);
+
+    const emptyBanner = document.getElementById('emptyStateBanner');
+    if (emptyBanner) {
+      emptyBanner.classList.toggle('hidden', labels.length > 0);
+    }
+
+    // If there are no readings yet, provide placeholder X ticks so threshold lines can still render cleanly
+    const effectiveLabels = labels.length > 0 ? labels : ['No Data', ''];
 
     telemetryChart = new Chart(ctx, {
       type: 'line',
-      data: { labels, datasets },
+      data: { labels: effectiveLabels, datasets },
       plugins: [canvasBackgroundPlugin, thresholdLinesPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: { duration: 250 },
+        animation: { duration: 220 },
         plugins: {
           canvasBackground: { color: palette.exportBg },
-          legend: { display: true, position: 'top', labels: { color: palette.text, usePointStyle: true } },
+          legend: {
+            display: true,
+            position: 'top',
+            labels: { color: palette.text, usePointStyle: true },
+          },
           tooltip: {
             mode: 'index',
             intersect: false,
@@ -537,6 +749,7 @@
               mode: 'x',
               modifierKey: 'ctrl',
               onPanStart: () => { if (isLiveStreaming) stopLiveStream('Paused (panning)'); },
+              onPanComplete: () => { updateKPIs(); },
             },
             zoom: {
               wheel: { enabled: true, speed: 0.1 },
@@ -549,6 +762,7 @@
               pinch: { enabled: true },
               mode: 'x',
               onZoomStart: () => { if (isLiveStreaming) stopLiveStream('Paused (zoomed)'); },
+              onZoomComplete: () => { updateKPIs(); },
             },
           },
         },
@@ -560,10 +774,12 @@
           y: {
             type: 'linear',
             position: 'left',
+            suggestedMin: yBounds.suggestedMin,
+            suggestedMax: yBounds.suggestedMax,
             title: {
               display: Boolean(chartState.primaryUnit),
               text: `${chartState.primaryName} (${chartState.primaryUnit})`,
-              color: palette.primary,
+              color: movingAverageOnly ? palette.movingAverage : palette.primary,
             },
             grid: { color: palette.grid, drawBorder: false },
             ticks: { color: palette.text },
@@ -587,11 +803,25 @@
   }
 
   function rebuildChartOverlays() {
+    updateMovingAverageUI();
     if (!telemetryChart) return;
+
+    const palette = getChartPalette();
     const ctx = document.getElementById('telemetryChart').getContext('2d');
     const { labels, primaryData, compareData } = buildMergedSeries();
-    telemetryChart.data.labels = labels;
-    telemetryChart.data.datasets = buildDatasets(ctx, primaryData, compareData);
+    const { datasets, movingAvgData } = buildDatasets(ctx, primaryData, compareData);
+    const yBounds = computePrimaryYBounds(primaryData, movingAvgData);
+
+    const emptyBanner = document.getElementById('emptyStateBanner');
+    if (emptyBanner) {
+      emptyBanner.classList.toggle('hidden', labels.length > 0);
+    }
+
+    telemetryChart.data.labels = labels.length > 0 ? labels : ['No Data', ''];
+    telemetryChart.data.datasets = datasets;
+    telemetryChart.options.scales.y.suggestedMin = yBounds.suggestedMin;
+    telemetryChart.options.scales.y.suggestedMax = yBounds.suggestedMax;
+    telemetryChart.options.scales.y.title.color = movingAverageOnly ? palette.movingAverage : palette.primary;
     telemetryChart.update('none');
   }
 
@@ -632,7 +862,7 @@
       .then(([primaryRes, compareRes]) => {
         document.getElementById('loadingOverlay').classList.add('hidden');
         if (primaryRes.status !== 'success') {
-          alert('Failed to load historical data: ' + primaryRes.message);
+          showToast('Failed to load historical data: ' + primaryRes.message, 'error');
           return;
         }
 
@@ -659,8 +889,9 @@
           chartState.compareValues = [];
         }
 
-        updateKPIs();
+        updateMovingAverageUI();
         renderChart();
+        updateKPIs();
 
         if (isLiveStreaming) {
           restartLiveStreamConnection();
@@ -669,10 +900,11 @@
       .catch((error) => {
         document.getElementById('loadingOverlay').classList.add('hidden');
         console.error('Network Error:', error);
+        showToast('Network error loading historical data.', 'error');
       });
   }
 
-  // --- 2. SSE Live Stream Management ---
+  // --- SSE Live Stream Management ---
   function setLiveButtonUI(active, customText = null) {
     const btn = document.getElementById('liveStreamBtn');
     const dot = document.getElementById('liveStreamDot');
@@ -757,8 +989,8 @@
         }
 
         if (updated) {
-          updateKPIs();
           rebuildChartOverlays();
+          updateKPIs();
         }
       } catch (err) {
         console.error('SSE parse error:', err);
@@ -766,12 +998,25 @@
     };
   }
 
-  // --- Controls & Presets ---
+  // --- Preset Highlighting & Controls ---
+  function highlightPreset(presetKey) {
+    activePreset = String(presetKey);
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      const isMatch = btn.getAttribute('data-preset') === activePreset;
+      if (isMatch) {
+        btn.className = 'preset-btn px-2.5 py-1 rounded bg-primary/15 text-primary border border-primary/40 font-telemetry-sm text-xs font-bold transition-colors';
+      } else {
+        btn.className = 'preset-btn px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors';
+      }
+    });
+  }
+
   function onSensorSelectionChange() {
     fetchChartData();
   }
 
   function onTimeFilterChange() {
+    highlightPreset('custom');
     if (document.getElementById('endTime').value && isLiveStreaming) {
       stopLiveStream('Paused (custom range)');
     }
@@ -783,6 +1028,15 @@
     const start = new Date(now.getTime() - minutesAgo * 60 * 1000);
     document.getElementById('startTime').value = start.toISOString().slice(0, 16);
     document.getElementById('endTime').value = '';
+
+    // Ensure sample window is large enough to cover the selected time span at 1 Hz
+    const limitSel = document.getElementById('limitSelector');
+    const minNeeded = minutesAgo <= 5 ? 500 : (minutesAgo <= 15 ? 1000 : 2000);
+    if (parseInt(limitSel.value, 10) < minNeeded) {
+      limitSel.value = String(minNeeded);
+    }
+
+    highlightPreset(minutesAgo);
     fetchChartData();
   }
 
@@ -790,52 +1044,85 @@
     document.getElementById('startTime').value = '';
     document.getElementById('endTime').value = '';
     document.getElementById('limitSelector').value = '100';
+    highlightPreset('latest');
     fetchChartData();
   }
 
   function resetChartZoom() {
-    if (telemetryChart) telemetryChart.resetZoom();
+    if (telemetryChart) {
+      telemetryChart.resetZoom();
+      updateKPIs();
+    }
   }
 
-  // --- 7. Real CSV & PNG Exports ---
+  // --- WYSIWYG CSV & PNG Exports ---
+  function escapeCsvCell(val) {
+    const str = val === null || val === undefined ? '' : String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
   function exportChartCsv() {
-    if (!chartState.primaryId || !chartState.primaryTimestamps.length) {
-      alert('No data loaded to export.');
+    if (!telemetryChart || !chartState.primaryId || !chartState.primaryTimestamps.length) {
+      showToast('No chart data loaded to export.', 'error');
       return;
     }
 
-    const { labels, primaryData, compareData } = buildMergedSeries();
-    const hasCompare = Boolean(chartState.compareId && compareData.length);
+    const labels = telemetryChart.data.labels || [];
+    const visibleDatasets = telemetryChart.data.datasets.filter((ds, idx) =>
+      telemetryChart.isDatasetVisible(idx)
+    );
 
-    const header = hasCompare
-      ? `Timestamp (UTC),"${chartState.primaryName} (${chartState.primaryUnit})","${chartState.compareName} (${chartState.compareUnit})"`
-      : `Timestamp (UTC),"${chartState.primaryName} (${chartState.primaryUnit})"`;
+    if (!visibleDatasets.length) {
+      showToast('All chart series are hidden. Enable at least one series to export.', 'error');
+      return;
+    }
 
-    const rows = [header];
-    labels.forEach((ts, idx) => {
-      const pVal = primaryData[idx] ?? '';
-      if (hasCompare) {
-        const cVal = compareData[idx] ?? '';
-        rows.push(`${ts},${pVal},${cVal}`);
-      } else {
-        rows.push(`${ts},${pVal}`);
-      }
-    });
+    const { start, end } = getVisibleIndexRange(labels.length);
+    if (end < start) {
+      showToast('No data points in the visible range.', 'error');
+      return;
+    }
+
+    const headerRow = [
+      escapeCsvCell('Timestamp (UTC)'),
+      ...visibleDatasets.map((ds) => escapeCsvCell(ds.label)),
+    ].join(',');
+
+    const rows = [headerRow];
+    for (let i = start; i <= end; i++) {
+      const cols = [escapeCsvCell(labels[i])];
+      visibleDatasets.forEach((ds) => {
+        const val = ds.data[i];
+        cols.push(val === null || val === undefined ? '' : escapeCsvCell(val));
+      });
+      rows.push(cols.join(','));
+    }
 
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `MSMICS_${chartState.primaryId}${hasCompare ? '_' + chartState.compareId : ''}.csv`;
+
+    const suffixParts = [chartState.primaryId];
+    if (movingAverageOnly) suffixParts.push('MovingAverage');
+    else if (document.getElementById('movingAverageToggle').checked) suffixParts.push('WithMA');
+    if (chartState.compareId) suffixParts.push(chartState.compareId);
+
+    link.download = `MSMICS_${suffixParts.join('_')}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+
+    showToast(`Exported ${end - start + 1} rows (${visibleDatasets.length} series) to CSV.`, 'success');
   }
 
   function exportChartPng() {
     if (!telemetryChart) {
-      alert('No chart rendered to export.');
+      showToast('No chart rendered to export.', 'error');
       return;
     }
     const link = document.createElement('a');
@@ -844,6 +1131,51 @@
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    showToast('Chart image downloaded as PNG.', 'success');
+  }
+
+  // --- Universal Toast Notification ---
+  function showToast(msg, type = 'success') {
+    let toast = document.getElementById('dynamic-toast');
+    let toastMsg = document.getElementById('dynamic-toast-message');
+    let icon = document.getElementById('dynamic-toast-icon');
+
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'dynamic-toast';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+
+      icon = document.createElement('span');
+      icon.id = 'dynamic-toast-icon';
+      icon.className = 'material-symbols-outlined text-[20px]';
+
+      toastMsg = document.createElement('span');
+      toastMsg.id = 'dynamic-toast-message';
+      toastMsg.className = 'font-telemetry-sm text-[11px] text-on-surface font-bold tracking-wide';
+
+      toast.appendChild(icon);
+      toast.appendChild(toastMsg);
+      document.body.appendChild(toast);
+    }
+
+    if (type === 'error') {
+      icon.innerText = 'warning';
+      icon.className = 'material-symbols-outlined text-error text-[20px]';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border border-error/30 shadow-[0_4px_20px_rgba(255,180,171,0.15)] rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+    } else {
+      icon.innerText = 'check_circle';
+      icon.className = 'material-symbols-outlined text-tertiary text-[20px]';
+      toast.className = 'fixed bottom-6 right-6 z-[100] flex items-center gap-space-sm px-space-md py-space-sm bg-surface-container-highest border border-surface-container shadow-xl rounded-lg transition-all duration-300 transform translate-y-10 opacity-0 pointer-events-none';
+    }
+
+    toastMsg.innerText = msg;
+    toast.classList.remove('translate-y-10', 'opacity-0');
+    toast.classList.add('translate-y-0', 'opacity-100');
+
+    setTimeout(() => {
+      toast.classList.remove('translate-y-0', 'opacity-100');
+      toast.classList.add('translate-y-10', 'opacity-0');
+    }, 3500);
   }
 
   // --- Init from URL Params ---
@@ -862,6 +1194,9 @@
     if (targetLimit) {
       document.getElementById('limitSelector').value = targetLimit;
     }
+
+    highlightPreset('latest');
+    updateMovingAverageUI();
 
     if (sensorSelect.value) {
       fetchChartData();
