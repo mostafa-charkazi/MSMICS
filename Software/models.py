@@ -28,6 +28,7 @@ class Actuator(db.Model):
     name = db.Column(db.String(100), nullable=False)                   # e.g., "Cooling Fan"
     channel_type = db.Column(db.String(20), nullable=False)            # "RELAY", "MOSFET"
     current_state = db.Column(db.Boolean, default=False)               # True = ON, False = OFF
+    pwm_duty = db.Column(db.Integer, default=100, server_default='100', nullable=False)
 
 class AutomationRule(db.Model):
     __tablename__ = 'automation_rules'
@@ -47,7 +48,8 @@ class AutomationRule(db.Model):
     # THEN (Action)
     target_actuator_id = db.Column(db.Integer, db.ForeignKey('actuators.id'), nullable=False)
     target_command = db.Column(db.String(10), nullable=False) # "on", "off"
-
+    target_pwm = db.Column(db.Integer, nullable=True)
+    
     # Relationships to easily access the sensor/actuator data
     sensor = db.relationship('Sensor', backref=db.backref('rules', cascade='all, delete-orphan'))
     actuator = db.relationship('Actuator', backref='rules')

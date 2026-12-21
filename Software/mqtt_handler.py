@@ -122,11 +122,13 @@ def publish_hardware_config():
             )
 
         for a in actuators:
+            duty = int(a.pwm_duty if a.pwm_duty is not None else 100)
             config_payload["actuators"].append(
                 {
                     "id": a.identifier,
                     "type": a.channel_type,
                     "state": 1 if a.current_state else 0,
+                    "duty": duty if a.channel_type == "MOSFET" else (100 if a.current_state else 0),
                 }
             )
 
@@ -134,9 +136,11 @@ def publish_hardware_config():
         print(f"📡 Broadcasting to MQTT: {payload_str}")
         mqtt.publish("voltpulse/config", payload_str, retain=True)
         for actuator in actuators:
+            duty = int(actuator.pwm_duty if actuator.pwm_duty is not None else 100)
             command = {
                 "id": actuator.identifier,
                 "state": 1 if actuator.current_state else 0,
+                "duty": duty if actuator.channel_type == "MOSFET" else (100 if actuator.current_state else 0),
             }
             mqtt.publish("voltpulse/actuators/cmd", json.dumps(command))
 
@@ -197,19 +201,31 @@ def evaluate_automation_rules(readings_map):
             continue
         handled_actuators.add(actuator.id)
 
-        target_state_bool = str(rule.target_command).upper() in (
-            "ON",
-            "1",
-            "ENGAGE",
-            "TRUE",
+        target_state_bool = str(rule.target_command).upper() in ("ON", "1", "ENGAGE", "TRUE")
+        desired_duty = actuator.pwm_duty if actuator.pwm_duty is not None else 100
+        if actuator.channel_type == "MOSFET" and target_state_bool and rule.target_pwm is not None:
+            desired_duty = max(0, min(100, int(rule.target_pwm)))
+            if desired_duty == 0:
+                target_state_bool = False
+
+        needs_update = (actuator.current_state != target_state_bool) or (
+            actuator.channel_type == "MOSFET"
+            and target_state_bool
+            and actuator.pwm_duty != desired_duty
         )
 
-        if actuator.current_state != target_state_bool:
+        if needs_update:
             print(f"⚡ Executing State Change for {actuator.identifier}!")
             actuator.current_state = target_state_bool
+            if actuator.channel_type == "MOSFET" and target_state_bool:
+                actuator.pwm_duty = desired_duty
             db.session.commit()
 
-            state_str = "ENGAGED" if target_state_bool else "DISENGAGED"
+            state_str = (
+                f"ENGAGED ({actuator.pwm_duty}%)"
+                if (target_state_bool and actuator.channel_type == "MOSFET")
+                else ("ENGAGED" if target_state_bool else "DISENGAGED")
+            )
             log_event(
                 category="AUTOMATION",
                 source=rule.rule_name,
@@ -217,8 +233,6 @@ def evaluate_automation_rules(readings_map):
                 severity="SUCCESS",
             )
             state_changed = True
-        else:
-            print(f"⏸️ Skipped: {actuator.identifier} is already in the target state.")
 
     if state_changed:
         publish_hardware_config()

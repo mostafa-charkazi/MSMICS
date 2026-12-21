@@ -247,16 +247,72 @@ def delete_sensor(sensor_id):
 @api_bp.route("/actuators")
 @login_required
 def actuators():
-    actuators_list = Actuator.query.all()
-    actuators_data = [{
-        "id": a.id,
-        "identifier": a.identifier,
-        "name": a.name,
-        "channel_type": a.channel_type,
-        "current_state": a.current_state
-    } for a in actuators_list]
-        
+    actuators_list = Actuator.query.order_by(Actuator.id).all()
+    actuators_data = [
+        {
+            "id": a.id,
+            "identifier": a.identifier,
+            "name": a.name,
+            "channel_type": a.channel_type,
+            "current_state": a.current_state,
+            "pwm_duty": a.pwm_duty if a.pwm_duty is not None else 100,
+        }
+        for a in actuators_list
+    ]
     return jsonify({"actuators": actuators_data})
+
+
+@api_bp.route("/actuators/<int:act_id>/toggle", methods=["POST"])
+@login_required
+def toggle_actuator(act_id):
+    act = Actuator.query.get_or_404(act_id)
+    data = request.get_json(silent=True) or {}
+
+    if act.channel_type == "MOSFET" and "pwm_duty" in data and data["pwm_duty"] is not None:
+        try:
+            duty = max(0, min(100, int(data["pwm_duty"])))
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": "PWM duty must be an integer between 0 and 100."}), 400
+        act.pwm_duty = duty
+        if "current_state" in data:
+            act.current_state = bool(data["current_state"]) and duty > 0
+        else:
+            act.current_state = duty > 0
+    else:
+        act.current_state = bool(data.get("current_state", False))
+        if act.channel_type == "MOSFET" and act.current_state and (act.pwm_duty or 0) == 0:
+            act.pwm_duty = 100
+
+    db.session.commit()
+
+    if act.channel_type == "MOSFET" and act.current_state:
+        state_str = f"ENGAGED ({act.pwm_duty}% PWM)"
+    else:
+        state_str = "ENGAGED" if act.current_state else "DISENGAGED"
+
+    log_event(
+        category="USER_ACTION",
+        source=act.identifier,
+        message=f"Manual override via Control Center. State set to {state_str}.",
+        severity="INFO",
+    )
+
+    publish_hardware_config()
+
+    return jsonify(
+        {
+            "status": "success",
+            "message": f"Hardware channel {state_str}.",
+            "actuator": {
+                "id": act.id,
+                "identifier": act.identifier,
+                "name": act.name,
+                "channel_type": act.channel_type,
+                "current_state": act.current_state,
+                "pwm_duty": act.pwm_duty if act.pwm_duty is not None else 100,
+            },
+        }
+    ), 200
 
 @api_bp.route('/actuators/<int:act_id>/edit', methods=['POST'])
 @login_required
@@ -277,39 +333,8 @@ def edit_actuator(act_id):
     log_event("CONFIG", act.identifier, f"Actuator logical name updated to '{act.name}'.", "INFO")
     return jsonify({"status": "success", "message": "Actuator firmware updated."}), 200
 
-@api_bp.route("/actuators/<int:act_id>/toggle", methods=["POST"])
-@login_required
-def toggle_actuator(act_id):
-    act = Actuator.query.get_or_404(act_id)
-    data = request.get_json(silent=True) or {}
 
-    act.current_state = bool(data.get("current_state", False))
-    db.session.commit()
-
-    state_str = "ENGAGED" if act.current_state else "DISENGAGED"
-
-    log_event(
-        category="USER_ACTION",
-        source=act.identifier,
-        message=f"Manual override via Control Center. State set to {state_str}.",
-        severity="INFO",
-    )
-
-    publish_hardware_config()
-
-    return jsonify({
-        "status": "success",
-        "message": f"Hardware channel {state_str}.",
-        "actuator": {
-            "id": act.id,
-            "identifier": act.identifier,
-            "name": act.name,
-            "channel_type": act.channel_type,
-            "current_state": act.current_state,
-        },
-    }), 200
-
-
+# --- AUTOMATION RULES ---
 # --- AUTOMATION RULES ---
 @api_bp.route("/rules/add", methods=["POST"])
 @login_required
@@ -342,6 +367,15 @@ def add_rule():
     if not target_actuator:
         return jsonify({"status": "error", "message": "Selected actuator does not exist."}), 400
 
+    # Parse optional PWM duty cycle for MOSFET "on" rules
+    target_pwm = None
+    raw_pwm = data.get("target_pwm")
+    if target_actuator.channel_type == "MOSFET" and target_command == "on" and raw_pwm not in (None, ""):
+        try:
+            target_pwm = max(0, min(100, int(raw_pwm)))
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": "Target PWM must be an integer between 0 and 100."}), 400
+
     duplicate = AutomationRule.query.filter_by(
         source_sensor_id=source_sensor_id,
         comparator=comparator,
@@ -360,6 +394,7 @@ def add_rule():
         threshold_value=threshold_value,
         target_actuator_id=target_actuator_id,
         target_command=target_command,
+        target_pwm=target_pwm,
         is_active=True,
     )
 
@@ -402,6 +437,15 @@ def edit_rule(rule_id):
     if not target_actuator:
         return jsonify({"status": "error", "message": "Selected actuator does not exist."}), 400
 
+    # Parse optional PWM duty cycle for MOSFET "on" rules (clears to None for relays or "off")
+    target_pwm = None
+    raw_pwm = data.get("target_pwm")
+    if target_actuator.channel_type == "MOSFET" and target_command == "on" and raw_pwm not in (None, ""):
+        try:
+            target_pwm = max(0, min(100, int(raw_pwm)))
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": "Target PWM must be an integer between 0 and 100."}), 400
+
     duplicate = AutomationRule.query.filter(
         AutomationRule.id != rule_id,
         AutomationRule.source_sensor_id == source_sensor_id,
@@ -420,6 +464,7 @@ def edit_rule(rule_id):
     rule.threshold_value = threshold_value
     rule.target_actuator_id = target_actuator_id
     rule.target_command = target_command
+    rule.target_pwm = target_pwm
 
     db.session.commit()
 

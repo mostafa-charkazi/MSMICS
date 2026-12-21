@@ -43,6 +43,20 @@
         </div>
       </div>
 
+      <!-- MQTT Telemetry Pipeline (Live via scripts.js /api/status) -->
+      <div
+        class="flex items-center gap-space-sm px-space-md py-2 bg-surface-container-lowest border border-surface-container rounded-lg shadow-inner">
+        <div class="relative flex items-center justify-center">
+          <span id="mqtt-status-ping" class="w-2.5 h-2.5 rounded-full bg-outline absolute"></span>
+          <span id="mqtt-status-dot" class="w-2.5 h-2.5 rounded-full bg-outline relative"></span>
+        </div>
+        <div class="flex flex-col">
+          <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">MQTT CLOUD</span>
+          <span id="mqtt-status-text"
+            class="font-telemetry-sm text-[11px] text-outline font-bold tracking-wider leading-tight">CHECKING</span>
+        </div>
+      </div>
+
       <!-- REFRESH Button -->
       <button id="poll-btn"
         class="flex items-center gap-space-xs bg-primary text-background font-headline-sm text-headline-sm px-space-lg py-2.5 rounded-lg shadow-[0_4px_14px_rgba(0,240,255,0.3)] hover:shadow-[0_6px_20px_rgba(0,240,255,0.5)] hover:-translate-y-0.5 transition-all cursor-pointer font-bold">
@@ -103,13 +117,11 @@
         class="flex flex-col z-10 bg-surface-container px-space-sm py-space-sm rounded-lg border border-surface-container-highest shadow-inner mb-space-md relative overflow-hidden">
         <div class="flex items-baseline justify-between mb-1">
           <div class="flex items-baseline gap-1">
-            <!-- Dynamically routed telemetry span -->
             <span
               class="live-sensor-value font-telemetry-lg text-[26px] text-{{ color }} font-bold leading-none tracking-tight"
               data-identifier="{{ sensor.identifier }}" id="val-{{ sensor.identifier }}">--</span>
             <span class="font-label-caps text-[10px] text-{{ color }}">{{ sensor.measurement_unit }}</span>
           </div>
-          <!-- Individual sync indicator -->
           <span class="font-label-caps text-[8px] text-outline uppercase last-read-indicator"
             id="indicator-{{ sensor.identifier }}">LIVE</span>
         </div>
@@ -170,8 +182,8 @@
         <div>
           <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">Actuator Control Center
           </h2>
-          <p class="font-body-sm text-body-sm text-on-surface-variant">Manual override for configured Relays and MOSFET
-            channels.</p>
+          <p class="font-body-sm text-body-sm text-on-surface-variant">Manual override for configured Relays and 200Hz
+            PWM MOSFET channels.</p>
         </div>
       </div>
       <div
@@ -190,7 +202,6 @@
           class="font-label-caps text-label-caps text-tertiary uppercase mb-space-xs flex items-center gap-space-xs border-b border-surface-container pb-2">
           <span class="material-symbols-outlined text-[18px]">toggle_on</span> Discrete Relays
         </h3>
-        <!-- Dynamically injected Relays -->
         <div id="relays-container" class="flex flex-col gap-space-md">
           <div class="font-telemetry-sm text-[11px] text-outline animate-pulse">Syncing hardware state...</div>
         </div>
@@ -200,9 +211,8 @@
       <div class="flex flex-col gap-space-md">
         <h3
           class="font-label-caps text-label-caps text-primary uppercase mb-space-xs flex items-center gap-space-xs border-b border-surface-container pb-2">
-          <span class="material-symbols-outlined text-[18px]">tune</span> MOSFET PWM Channels
+          <span class="material-symbols-outlined text-[18px]">tune</span> MOSFET PWM Channels (200Hz)
         </h3>
-        <!-- Dynamically injected MOSFETs -->
         <div id="mosfets-container" class="flex flex-col gap-space-md">
           <div class="font-telemetry-sm text-[11px] text-outline animate-pulse">Syncing hardware state...</div>
         </div>
@@ -246,7 +256,6 @@
               element.textContent = Number.isInteger(data.value) ? data.value : Number(data.value).toFixed(2);
             }
 
-            // Flash the specific LIVE indicator for this sensor
             const indicator = document.getElementById(`indicator-${identifier}`);
             if (indicator) {
               indicator.style.opacity = '0.3';
@@ -257,37 +266,66 @@
       });
     };
 
-    // --- 3. Fetch & Render Actuators from Database ---
+    // --- 3. Fetch & Render Actuators from Database (with PWM support) ---
+    let isDraggingPwm = false;
+    const pendingActuatorToggles = new Set();
+
+    window.addEventListener('pointerup', () => { isDraggingPwm = false; });
+    window.addEventListener('pointercancel', () => { isDraggingPwm = false; });
+
     const fetchActuators = () => {
-      fetch('/api/actuators').then(res => res.json()).then(data => {
-        const relaysContainer = document.getElementById('relays-container');
-        const mosfetsContainer = document.getElementById('mosfets-container');
+      if (isDraggingPwm || pendingActuatorToggles.size > 0) return;
 
-        relaysContainer.innerHTML = '';
-        mosfetsContainer.innerHTML = '';
+      fetch('/api/actuators')
+        .then(res => res.json())
+        .then(data => {
+          if (isDraggingPwm || pendingActuatorToggles.size > 0) return;
 
-        if (data.actuators && data.actuators.length > 0) {
-          data.actuators.forEach(act => {
-            const isMosfet = act.channel_type === 'MOSFET';
-            const isActive = act.current_state;
+          const relaysContainer = document.getElementById('relays-container');
+          const mosfetsContainer = document.getElementById('mosfets-container');
 
-            const accentClass = isMosfet ? 'primary' : 'tertiary';
-            const activeLabel = isActive ? 'ACTIVE' : 'STANDBY';
-            const labelColor = isActive ? `text-${accentClass}` : 'text-outline';
-            const indicatorClass = isActive ? `bg-${accentClass} shadow-[0_0_12px_currentColor]` : 'bg-surface-container-highest';
-            const stateDotColor = isActive ? `bg-${accentClass} animate-pulse` : 'bg-outline';
-            const stateTextStr = isMosfet ? (isActive ? 'CONDUCTION' : 'BLOCKING') : (isActive ? 'ENERGIZED' : 'OPEN CIRCUIT');
-            const stateTextColor = isActive ? 'text-on-surface' : 'text-outline';
+          relaysContainer.innerHTML = '';
+          mosfetsContainer.innerHTML = '';
 
-            const btnClass = isActive
-              ? `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-${accentClass} text-background font-headline-sm text-headline-sm font-bold shadow-md hover:brightness-110 active:scale-95 transition-all`
-              : `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-surface-container-high border border-surface-container-highest text-on-surface-variant font-headline-sm text-headline-sm hover:text-on-surface transition-all`;
-            const btnText = isActive ? 'ENGAGED' : 'DISENGAGED';
+          if (data.actuators && data.actuators.length > 0) {
+            let relayCount = 0;
+            let mosfetCount = 0;
 
-            const cardHtml = `
+            data.actuators.forEach(act => {
+              const isMosfet = act.channel_type === 'MOSFET';
+              const isActive = Boolean(act.current_state);
+              const duty = act.pwm_duty ?? 100;
+              const effectiveDuty = isActive ? duty : 0;
+
+              const accentClass = isMosfet ? 'primary' : 'tertiary';
+              const activeLabel = isActive ? (isMosfet ? `${duty}% PWM` : 'ACTIVE') : 'STANDBY';
+              const labelColor = isActive ? `text-${accentClass}` : 'text-outline';
+              const indicatorClass = isActive ? `bg-${accentClass} shadow-[0_0_12px_currentColor]` : 'bg-surface-container-highest';
+              const stateDotColor = isActive ? `bg-${accentClass} animate-pulse` : 'bg-outline';
+              const stateTextStr = isMosfet
+                ? (isActive ? `CONDUCTION (${duty}%)` : 'BLOCKING')
+                : (isActive ? 'ENERGIZED' : 'OPEN CIRCUIT');
+              const stateTextColor = isActive ? 'text-on-surface' : 'text-outline';
+
+              const btnClass = isActive
+                ? `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-${accentClass} text-background font-headline-sm text-headline-sm font-bold shadow-md hover:brightness-110 active:scale-95 transition-all`
+                : `dash-actuator-toggle cursor-pointer px-space-md py-2 rounded-md bg-surface-container-high border border-surface-container-highest text-on-surface-variant font-headline-sm text-headline-sm hover:text-on-surface transition-all`;
+              const btnText = isActive ? 'ENGAGED' : 'DISENGAGED';
+
+              const pwmSliderHtml = isMosfet ? `
+                <div class="mt-space-sm px-2.5 py-2 bg-surface-container-lowest rounded border border-surface-container-highest flex items-center gap-3">
+                  <span class="font-label-caps text-[9px] text-outline tracking-wider whitespace-nowrap">200Hz PWM</span>
+                  <input type="range" min="0" max="100" step="1" value="${effectiveDuty}"
+                    data-act-id="${act.id}"
+                    class="dash-pwm-slider flex-1 accent-primary cursor-pointer h-1.5 rounded-lg">
+                  <span id="dash-pwm-val-${act.id}" class="font-telemetry-sm text-[11px] text-primary font-bold w-10 text-right">${effectiveDuty}%</span>
+                </div>
+              ` : '';
+
+              const cardHtml = `
                 <div class="flex flex-col p-space-md bg-surface-container rounded-lg border border-surface-container-highest shadow-sm relative overflow-hidden group">
                   <div class="absolute top-0 right-0 w-2 h-full ${indicatorClass} transition-colors"></div>
-                  
+
                   <div class="flex items-start justify-between mb-space-sm pr-3">
                     <div class="flex flex-col">
                       <div class="flex items-center gap-2 mb-1">
@@ -297,7 +335,7 @@
                       <span class="font-headline-sm text-headline-sm text-on-surface font-bold truncate max-w-[200px]">${act.name}</span>
                     </div>
                   </div>
-                  
+
                   <div class="flex items-center justify-between mt-space-sm bg-surface-container-lowest p-2 rounded border border-surface-container-highest shadow-inner">
                     <div class="flex items-center gap-2 px-1">
                       <span class="w-2 h-2 rounded-full ${stateDotColor}"></span>
@@ -305,26 +343,37 @@
                     </div>
                     <button class="${btnClass}" data-act-id="${act.id}" data-current-state="${isActive}">${btnText}</button>
                   </div>
+
+                  ${pwmSliderHtml}
                 </div>
               `;
 
-            if (isMosfet) {
-              mosfetsContainer.insertAdjacentHTML('beforeend', cardHtml);
-            } else {
-              relaysContainer.insertAdjacentHTML('beforeend', cardHtml);
+              if (isMosfet) {
+                mosfetsContainer.insertAdjacentHTML('beforeend', cardHtml);
+                mosfetCount++;
+              } else {
+                relaysContainer.insertAdjacentHTML('beforeend', cardHtml);
+                relayCount++;
+              }
+            });
+
+            if (relayCount === 0) {
+              relaysContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No Relays Provisioned</div>';
             }
-          });
-          attachActuatorListeners();
-        } else {
-          relaysContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No Relays Provisioned</div>';
-          mosfetsContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No MOSFETs Provisioned</div>';
-        }
-      }).catch(err => console.error(err));
+            if (mosfetCount === 0) {
+              mosfetsContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No MOSFETs Provisioned</div>';
+            }
+
+            attachActuatorListeners();
+          } else {
+            relaysContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No Relays Provisioned</div>';
+            mosfetsContainer.innerHTML = '<div class="p-4 bg-surface-container rounded border border-dashed border-surface-container-highest text-outline font-telemetry-sm text-[11px] text-center">No MOSFETs Provisioned</div>';
+          }
+        })
+        .catch(err => console.error("Actuator fetch failed:", err));
     };
 
-    // --- 4. True API Actuator Toggles ---
-    const pendingActuatorToggles = new Set();
-
+    // --- 4. Actuator Toggle & PWM Slider Listeners ---
     const attachActuatorListeners = () => {
       document.querySelectorAll('.dash-actuator-toggle').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -345,31 +394,65 @@
           })
             .then(res => res.json())
             .then(data => {
-              showToast(data.message, "success");
               pendingActuatorToggles.delete(id);
+              showToast(data.message, "success");
               fetchActuators();
             })
             .catch(() => {
-              showToast("Failed to toggle hardware state.", "error");
               pendingActuatorToggles.delete(id);
+              showToast("Failed to toggle hardware state.", "error");
               button.textContent = originalText;
               button.disabled = false;
             });
         });
       });
+
+      document.querySelectorAll('.dash-pwm-slider').forEach(slider => {
+        const id = slider.getAttribute('data-act-id');
+
+        slider.addEventListener('pointerdown', () => {
+          isDraggingPwm = true;
+        });
+
+        slider.addEventListener('input', (e) => {
+          isDraggingPwm = true;
+          const lbl = document.getElementById(`dash-pwm-val-${id}`);
+          if (lbl) lbl.textContent = `${e.target.value}%`;
+        });
+
+        slider.addEventListener('change', (e) => {
+          const duty = parseInt(e.target.value, 10);
+          isDraggingPwm = false;
+          pendingActuatorToggles.add(id);
+
+          fetch(`/api/actuators/${id}/toggle`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ current_state: duty > 0, pwm_duty: duty })
+          })
+            .then(res => res.json())
+            .then(data => {
+              pendingActuatorToggles.delete(id);
+              showToast(data.message, "success");
+              fetchActuators();
+            })
+            .catch(() => {
+              pendingActuatorToggles.delete(id);
+              showToast("Failed to update PWM duty.", "error");
+              fetchActuators();
+            });
+        });
+      });
     };
 
-    // Initialize Everything
+    // Initialize & Poll
     fetchAllTelemetry();
     fetchActuators();
 
     setInterval(fetchAllTelemetry, 4000);
-    setInterval(() => {
-      if (pendingActuatorToggles.size === 0) {
-        fetchActuators();
-      }
-    }, 3000);
-    // Hook up universal REFRESH
+    setInterval(fetchActuators, 3000);
+
+    // Force Sync Button
     document.getElementById("poll-btn").addEventListener("click", () => {
       const btn = document.getElementById("poll-btn");
       btn.classList.add("scale-95", "brightness-150");
