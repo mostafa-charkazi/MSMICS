@@ -51,6 +51,7 @@
       <button class="px-space-md py-1.5 rounded-md bg-surface-container-highest text-primary font-label-caps text-label-caps font-bold transition-all shadow-inner whitespace-nowrap filter-btn" data-bus="all">ALL ({{ sensors|list|length }})</button>
       <button class="px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap filter-btn" data-bus="I2C">I2C BUS</button>
       <button class="px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap filter-btn" data-bus="ADC">ADC ANALOG</button>
+      <button class="px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap filter-btn" data-bus="DIGITAL">DIGITAL IO</button>
       <button class="px-space-md py-1.5 rounded-md text-on-surface-variant hover:text-on-surface font-label-caps text-label-caps transition-all whitespace-nowrap filter-btn" data-bus="API">API ENDPOINT</button>
     </div>
   </div>
@@ -137,8 +138,10 @@
               title="View Data Trends">
               <span class="material-symbols-outlined text-[16px]">insights</span>
             </a>
-            <button class="w-8 h-8 rounded-md bg-surface-container hover:bg-surface-container-high border border-surface-container-highest flex items-center justify-center text-on-surface-variant hover:text-primary transition-all shadow-sm" 
-              onclick="openEditModal({{ sensor.id }}, '{{ sensor.identifier }}', '{{ sensor.name }}', '{{ sensor.bus_interface }}', '{{ sensor.address_pin }}', '{{ sensor.measurement_unit }}')" title="Configure Transducer">
+            <button class="edit-sensor-btn w-8 h-8 rounded-md bg-surface-container hover:bg-surface-container-high border border-surface-container-highest flex items-center justify-center text-on-surface-variant hover:text-primary transition-all shadow-sm"
+              data-id="{{ sensor.id }}" data-identifier="{{ sensor.identifier }}" data-name="{{ sensor.name }}"
+              data-bus="{{ sensor.bus_interface }}" data-address="{{ sensor.address_pin }}"
+              data-unit="{{ sensor.measurement_unit }}" title="Configure Transducer">
               <span class="material-symbols-outlined text-[16px]">settings</span>
             </button>
             <button class="w-8 h-8 rounded-md bg-surface-container hover:bg-error/10 border border-surface-container-highest hover:border-error/30 flex items-center justify-center text-on-surface-variant hover:text-error transition-all shadow-sm" 
@@ -212,7 +215,10 @@
                 <input type="radio" name="bus-interface" value="ADC" class="accent-primary w-3.5 h-3.5">
                 <span class="font-telemetry-sm text-[11px] text-on-surface font-bold">ADC</span>
               </label>
-              <!-- API Option -->
+              <label class="flex-1 flex items-center justify-center gap-1.5 py-2 cursor-pointer border-r border-surface-container hover:bg-surface-container-low transition-colors">
+                <input type="radio" name="bus-interface" value="DIGITAL" class="accent-primary w-3.5 h-3.5">
+                <span class="font-telemetry-sm text-[11px] text-on-surface font-bold">DIGITAL</span>
+              </label>
               <label class="flex-1 flex items-center justify-center gap-1.5 py-2 cursor-pointer hover:bg-surface-container-low transition-colors">
                 <input type="radio" name="bus-interface" value="API" class="accent-primary w-3.5 h-3.5">
                 <span class="font-telemetry-sm text-[11px] text-on-surface font-bold">API</span>
@@ -222,9 +228,9 @@
           
           <div>
             <label class="block font-label-caps text-[10px] text-on-surface-variant mb-1.5 tracking-wider">ADDRESS / PIN / URL</label>
-            <input id="modal-address" required class="w-full bg-surface-container-lowest text-on-surface font-telemetry-sm text-telemetry-sm px-space-sm py-2.5 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner" placeholder="e.g. 0x44, GPIO32, or URL" type="text">
+            <input id="modal-address" required class="w-full bg-surface-container-lowest text-on-surface font-telemetry-sm text-telemetry-sm px-space-sm py-2.5 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner" placeholder="GPIO 0-4, I2C channel, or API URL" type="text">
+            <p class="mt-1 text-[10px] text-on-surface-variant">ESP32-C3: ADC or DIGITAL GPIO 0-4; I2C 0x40_T, 0x40_H, or 0x23. API URLs must return a numeric value.</p>
           </div>
-        </div>
         
         <div class="flex items-center justify-end gap-space-sm pt-space-md mt-space-sm border-t border-surface-container">
           <button type="button" id="cancel-register-modal" class="px-space-md py-2.5 rounded-lg border border-surface-container-highest text-on-surface hover:bg-surface-container transition-colors font-headline-sm text-headline-sm font-bold">Cancel</button>
@@ -347,6 +353,19 @@
     document.getElementById('close-register-modal').addEventListener('click', closeModal);
     document.getElementById('cancel-register-modal').addEventListener('click', closeModal);
 
+    document.querySelectorAll('.edit-sensor-btn').forEach(button => {
+      button.addEventListener('click', () => {
+        window.openEditModal(
+          button.dataset.id,
+          button.dataset.identifier,
+          button.dataset.name,
+          button.dataset.bus,
+          button.dataset.address,
+          button.dataset.unit
+        );
+      });
+    });
+
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       
@@ -374,20 +393,18 @@
       })
       .then(res => res.json().then(data => ({ status: res.status, body: data })))
       .then(result => {
-        if (result.status === 409) {
+        if (result.status !== 200) {
           showToast(result.body.message, "error");
           btn.innerHTML = originalText;
           btn.disabled = false;
-        } else if (result.status === 200) {
+        } else {
           closeModal();
           showToast(result.body.message, "success");
           setTimeout(() => window.location.reload(), 800);
-        } else {
-          throw new Error("Unexpected error");
         }
       })
-      .catch(() => {
-        showToast("Server connection failed.", "error");
+      .catch((error) => {
+        showToast(error.message || "Server connection failed.", "error");
         btn.innerHTML = originalText;
         btn.disabled = false;
       });

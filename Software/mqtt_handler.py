@@ -1,58 +1,303 @@
 import json
+import threading
+import time
+import requests
+
 from extensions import db, mqtt
 from models import Sensor, SensorReading, Actuator, AutomationRule, log_event
+from hardware_config import (
+    MAX_HARDWARE_SENSORS,
+    HARDWARE_BUSES,
+    is_supported_hardware_sensor,
+)
+from datetime import datetime
+
+PRIORITY_RANK = {"CRITICAL": 0, "NORMAL": 1, "LOW": 2}
+_api_poller_started = False
+_api_poller_lock = threading.Lock()
+
+_status_lock = threading.Lock()
+_system_status = {
+    "mqtt_connected": False,
+    "esp32_online": None,  # None until first retained status/telemetry arrives
+    "last_seen": None,
+}
+
+
+def get_system_status():
+    with _status_lock:
+        return {
+            "mqtt_connected": _system_status["mqtt_connected"],
+            "esp32_online": bool(_system_status["esp32_online"]),
+            "last_seen": _system_status["last_seen"],
+        }
+
+
+def _update_esp32_status(is_online, log_transition=True):
+    with _status_lock:
+        previous = _system_status["esp32_online"]
+        _system_status["esp32_online"] = is_online
+        if is_online:
+            _system_status["last_seen"] = datetime.utcnow().isoformat() + "Z"
+
+    if log_transition and previous is not None and previous != is_online:
+        if hasattr(mqtt, "app") and mqtt.app is not None:
+            with mqtt.app.app_context():
+                try:
+                    log_event(
+                        category="SYSTEM" if is_online else "ERROR",
+                        source="ESP32-C3",
+                        message=(
+                            "Hardware node connected to MQTT broker."
+                            if is_online
+                            else "Hardware node went offline (MQTT LWT triggered)."
+                        ),
+                        severity="SUCCESS" if is_online else "ALERT",
+                    )
+                finally:
+                    db.session.remove()
 
 @mqtt.on_connect()
 def handle_connect(client, userdata, flags, rc):
     if rc == 0:
         print("✅ Successfully connected to Mosquitto MQTT Broker!")
-        mqtt.subscribe('voltpulse/telemetry')
+        with _status_lock:
+            _system_status["mqtt_connected"] = True
+        mqtt.subscribe("voltpulse/status")
+        mqtt.subscribe("voltpulse/telemetry")
         publish_hardware_config()
     else:
+        with _status_lock:
+            _system_status["mqtt_connected"] = False
         print(f"❌ Failed to connect to MQTT broker. Return code: {rc}")
+
+
+@mqtt.on_disconnect()
+def handle_disconnect(*args):
+    print("⚠️ Disconnected from Mosquitto MQTT Broker.")
+    with _status_lock:
+        _system_status["mqtt_connected"] = False
+        _system_status["esp32_online"] = False
+
+
+@mqtt.on_topic("voltpulse/status")
+def handle_node_status(client, userdata, message):
+    state = message.payload.decode("utf-8", errors="ignore").strip().lower()
+    print(f"📡 ESP32 Node Status [{message.topic}]: {state}")
+    if state == "online":
+        _update_esp32_status(True)
+    elif state == "offline":
+        _update_esp32_status(False)
 
 def publish_hardware_config():
     """
-    Queries the database for physical sensors and actuators, 
+    Queries the database for physical sensors and actuators,
     and publishes the combined layout to MQTT.
     """
-    if not hasattr(mqtt, 'app') or mqtt.app is None:
+    if not hasattr(mqtt, "app") or mqtt.app is None:
         return
-        
+
     with mqtt.app.app_context():
-        hardware_sensors = Sensor.query.filter(Sensor.bus_interface != 'API', Sensor.is_active == True).all()
+        hardware_sensors = (
+            Sensor.query.filter(
+                Sensor.bus_interface.in_(HARDWARE_BUSES),
+                Sensor.is_active.is_(True),
+            )
+            .order_by(Sensor.id)
+            .all()
+        )
         actuators = Actuator.query.all()
-        
+
         config_payload = {"sensors": [], "actuators": []}
-        
+
         for s in hardware_sensors:
-            config_payload["sensors"].append({
-                "id": s.identifier, "bus": s.bus_interface, "pin": s.address_pin
-            })
-            
+            if not is_supported_hardware_sensor(s.bus_interface, s.address_pin):
+                print(f"⚠️ Skipping unsupported hardware sensor configuration: {s.identifier}")
+                continue
+            if len(config_payload["sensors"]) >= MAX_HARDWARE_SENSORS:
+                print(f"⚠️ ESP32 sensor limit reached; skipping {s.identifier}.")
+                continue
+            config_payload["sensors"].append(
+                {"id": s.identifier, "bus": s.bus_interface, "pin": s.address_pin}
+            )
+
         for a in actuators:
-            config_payload["actuators"].append({
-                "id": a.identifier, "type": a.channel_type, "state": 1 if a.current_state else 0
-            })
-        
+            config_payload["actuators"].append(
+                {
+                    "id": a.identifier,
+                    "type": a.channel_type,
+                    "state": 1 if a.current_state else 0,
+                }
+            )
+
         payload_str = json.dumps(config_payload)
         print(f"📡 Broadcasting to MQTT: {payload_str}")
-        mqtt.publish('voltpulse/config', payload_str, retain=True)
+        mqtt.publish("voltpulse/config", payload_str, retain=True)
+        for actuator in actuators:
+            command = {
+                "id": actuator.identifier,
+                "state": 1 if actuator.current_state else 0,
+            }
+            mqtt.publish("voltpulse/actuators/cmd", json.dumps(command))
 
 
-@mqtt.on_topic('voltpulse/telemetry')
+def evaluate_automation_rules(readings_map):
+    """
+    Evaluates all active automation rules against a dict of {sensor_identifier: float_value}.
+    Must be called inside a Flask app context.
+    """
+    if not readings_map:
+        return
+
+    active_rules = AutomationRule.query.filter_by(is_active=True).all()
+    active_rules.sort(
+        key=lambda r: (PRIORITY_RANK.get(str(r.priority).upper(), 1), r.id)
+    )
+
+    handled_actuators = set()
+    state_changed = False
+
+    for rule in active_rules:
+        if not rule.sensor or not rule.actuator:
+            continue
+
+        sensor_id_str = rule.sensor.identifier
+        current_val = readings_map.get(sensor_id_str)
+        if current_val is None or current_val == "--":
+            continue
+
+        try:
+            current_val = float(current_val)
+        except (TypeError, ValueError):
+            continue
+
+        comp = str(rule.comparator).strip().lower()
+        condition_met = False
+
+        if comp in (">", "gt"):
+            condition_met = current_val > rule.threshold_value
+        elif comp in ("<", "lt"):
+            condition_met = current_val < rule.threshold_value
+        elif comp in (">=", "gte"):
+            condition_met = current_val >= rule.threshold_value
+        elif comp in ("<=", "lte"):
+            condition_met = current_val <= rule.threshold_value
+        elif comp in ("==", "eq"):
+            condition_met = current_val == rule.threshold_value
+
+        print(
+            f"🔍 Rule '{rule.rule_name}': {sensor_id_str} is {current_val} {comp} {rule.threshold_value} -> Met: {condition_met}"
+        )
+
+        if not condition_met:
+            continue
+
+        actuator = rule.actuator
+        if actuator.id in handled_actuators:
+            continue
+        handled_actuators.add(actuator.id)
+
+        target_state_bool = str(rule.target_command).upper() in (
+            "ON",
+            "1",
+            "ENGAGE",
+            "TRUE",
+        )
+
+        if actuator.current_state != target_state_bool:
+            print(f"⚡ Executing State Change for {actuator.identifier}!")
+            actuator.current_state = target_state_bool
+            db.session.commit()
+
+            state_str = "ENGAGED" if target_state_bool else "DISENGAGED"
+            log_event(
+                category="AUTOMATION",
+                source=rule.rule_name,
+                message=f"Triggered {actuator.identifier} ({state_str}). Condition met: {current_val} {rule.comparator} {rule.threshold_value}.",
+                severity="SUCCESS",
+            )
+            state_changed = True
+        else:
+            print(f"⏸️ Skipped: {actuator.identifier} is already in the target state.")
+
+    if state_changed:
+        publish_hardware_config()
+
+
+def fetch_api_sensor_value(url, timeout=3):
+    """Fetches a numeric reading from an external HTTP/HTTPS API endpoint."""
+    response = requests.get(url, timeout=timeout)
+    response.raise_for_status()
+    try:
+        value = response.json()
+    except ValueError:
+        value = response.text.strip('" ')
+    return float(value)
+
+
+def poll_api_sensors_once(app):
+    """Polls all active API sensors, logs readings, and evaluates automation rules."""
+    with app.app_context():
+        try:
+            api_sensors = Sensor.query.filter_by(
+                bus_interface="API", is_active=True
+            ).all()
+            if not api_sensors:
+                return
+
+            timeout = app.config.get("EXTERNAL_API_TIMEOUT", 3)
+            readings_map = {}
+
+            for sensor in api_sensors:
+                try:
+                    val = fetch_api_sensor_value(sensor.address_pin, timeout=timeout)
+                    db.session.add(SensorReading(sensor_id=sensor.id, value=val))
+                    readings_map[sensor.identifier] = val
+                except Exception as exc:
+                    app.logger.warning(
+                        "API sensor poll failed for %s: %s", sensor.identifier, exc
+                    )
+
+            if readings_map:
+                db.session.commit()
+                evaluate_automation_rules(readings_map)
+        except Exception as exc:
+            db.session.rollback()
+            app.logger.error("API poller error: %s", exc)
+        finally:
+            db.session.remove()
+
+
+def start_api_sensor_poller(app, interval_seconds=5):
+    """Starts a single daemon thread to poll API sensors and run their automation rules."""
+    global _api_poller_started
+    with _api_poller_lock:
+        if _api_poller_started:
+            return
+        _api_poller_started = True
+
+    def _loop():
+        while True:
+            poll_api_sensors_once(app)
+            time.sleep(interval_seconds)
+
+    thread = threading.Thread(target=_loop, name="api-sensor-poller", daemon=True)
+    thread.start()
+
+
+@mqtt.on_topic("voltpulse/telemetry")
 def handle_telemetry(client, userdata, message):
     """
     Intercepts live telemetry from the ESP32, logs readings to the database,
     and processes active automation rules.
     """
-    payload = message.payload.decode('utf-8')
+    payload = message.payload.decode("utf-8")
     print(f"\n📥 MQTT RECV [{message.topic}]: {payload}")
-    
-    if not hasattr(mqtt, 'app') or mqtt.app is None:
+
+    if not hasattr(mqtt, "app") or mqtt.app is None:
         print("❌ ERROR: App context missing from MQTT.")
         return
-        
+
     with mqtt.app.app_context():
         try:
             data = json.loads(payload)
@@ -60,85 +305,34 @@ def handle_telemetry(client, userdata, message):
             print("❌ ERROR: Incoming telemetry is not valid JSON.")
             return
 
-        # --- 1. INGEST TELEMETRY & SAVE READINGS ---
-        saved_count = 0
-        for identifier, value in data.items():
-            if value is None or value == "--":
-                continue
-                
-            sensor = Sensor.query.filter_by(identifier=identifier, is_active=True).first()
-            if sensor:
-                try:
-                    new_reading = SensorReading(sensor_id=sensor.id, value=float(value))
-                    db.session.add(new_reading)
-                    saved_count += 1
-                except Exception as e:
-                    print(f"❌ DB Error for {identifier}: {e}")
-        
-        db.session.commit()
-        
-        if saved_count > 0:
-            print(f"💾 Committed {saved_count} sensor readings to the database.")
-
-        # --- 2. EVALUATE AUTOMATION RULES ---
-        active_rules = AutomationRule.query.filter_by(is_active=True).all()
-        
-        for rule in active_rules:
-            if not rule.sensor:
-                continue
-                
-            sensor_id_str = rule.sensor.identifier 
-            current_val = data.get(sensor_id_str)
-            
-            if current_val is None or current_val == "--":
-                continue
-                
-            current_val = float(current_val)
-            condition_met = False
-            
-            # Normalize the comparator string to handle both symbols and HTML text
-            comp = str(rule.comparator).strip().lower()
-            
-            if comp in ['>', 'gt']: 
-                condition_met = current_val > rule.threshold_value
-            elif comp in ['<', 'lt']: 
-                condition_met = current_val < rule.threshold_value
-            elif comp in ['>=', 'gte']: 
-                condition_met = current_val >= rule.threshold_value
-            elif comp in ['<=', 'lte']: 
-                condition_met = current_val <= rule.threshold_value
-            elif comp in ['==', 'eq']: 
-                condition_met = current_val == rule.threshold_value
-
-            # Watch the logic calculate in real-time
-            print(f"🔍 Rule '{rule.rule_name}': {sensor_id_str} is {current_val} {comp} {rule.threshold_value} -> Met: {condition_met}")
-
-            # --- 3. TRIGGER HARDWARE ---
-            if condition_met:
-                actuator = rule.actuator 
-                if not actuator:
+        try:
+            readings_map = {}
+            for identifier, value in data.items():
+                if value is None or value == "--":
                     continue
-                    
-                target_state_bool = str(rule.target_command).upper() in ['ON', '1', 'ENGAGE', 'TRUE']
-                
-                print(f"⚙️ Action check: {actuator.identifier} | Current: {actuator.current_state} | Target: {target_state_bool}")
-                
-                # CRITICAL: Prevent MQTT Loop Spamming
-                if actuator.current_state != target_state_bool:
-                    print(f"⚡ Executing State Change for {actuator.identifier}!")
-                    actuator.current_state = target_state_bool
-                    db.session.commit()
-                    
-                    state_str = "ENGAGED" if target_state_bool else "DISENGAGED"
-                    
-                    log_event(
-                        category="AUTOMATION",
-                        source=rule.rule_name,
-                        message=f"Triggered {actuator.identifier} ({state_str}). Condition met: {current_val} {rule.comparator} {rule.threshold_value}.",
-                        severity="SUCCESS"
-                    )
-                    
-                    cmd_payload = {"id": actuator.identifier, "state": 1 if target_state_bool else 0}
-                    mqtt.publish('voltpulse/actuators/cmd', json.dumps(cmd_payload))
-                else:
-                    print(f"⏸️ Skipped: {actuator.identifier} is already in the target state.")
+
+                sensor = Sensor.query.filter_by(
+                    identifier=identifier, is_active=True
+                ).first()
+                if sensor:
+                    try:
+                        numeric_val = float(value)
+                        db.session.add(
+                            SensorReading(sensor_id=sensor.id, value=numeric_val)
+                        )
+                        readings_map[identifier] = numeric_val
+                    except Exception as e:
+                        print(f"❌ DB Error for {identifier}: {e}")
+
+            db.session.commit()
+
+            if readings_map:
+                print(
+                    f"💾 Committed {len(readings_map)} sensor readings to the database."
+                )
+                evaluate_automation_rules(readings_map)
+        except Exception as exc:
+            db.session.rollback()
+            print(f"❌ Telemetry processing failed: {exc}")
+        finally:
+            db.session.remove()

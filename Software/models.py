@@ -17,7 +17,7 @@ class Sensor(db.Model):
     identifier = db.Column(db.String(20), unique=True, nullable=False) # e.g., "SNS-01"
     name = db.Column(db.String(100), nullable=False)                   # e.g., "PT100 / BMP280"
     bus_interface = db.Column(db.String(10), nullable=False)           # "I2C", "ADC", "SPI"
-    address_pin = db.Column(db.String(20), nullable=False)             # "0x76" or "GPIO32"
+    address_pin = db.Column(db.Text, nullable=False)                    # Hardware channel or API endpoint URL
     measurement_unit = db.Column(db.String(10))                        # "°C", "LUX", "%RH"
     is_active = db.Column(db.Boolean, default=True)
 

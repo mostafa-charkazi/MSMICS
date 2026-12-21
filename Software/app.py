@@ -17,6 +17,7 @@ def create_app():
     mqtt.app = app 
     import mqtt_handler
     mqtt.init_app(app)
+    mqtt_handler.start_api_sensor_poller(app, interval_seconds=5)
 
     login_manager.init_app(app)
     login_manager.login_view = "login.login_overview" # Redirects here if unauthorized

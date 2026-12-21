@@ -21,11 +21,10 @@ with app.app_context():
     # 2. Seed Default Sensors
     if not Sensor.query.first():
         default_sensors = [
-            Sensor(identifier="SNS-01", name="System Voltage", bus_interface="ADC", address_pin="ADC_CH0", measurement_unit="VDC"),
-            Sensor(identifier="SNS-02", name="Temperature", bus_interface="I2C", address_pin="0x76", measurement_unit="°C"),
-            Sensor(identifier="SNS-03", name="Humidity", bus_interface="I2C", address_pin="0x44", measurement_unit="%RH"),
-            Sensor(identifier="SNS-04", name="Light Sensor", bus_interface="I2C", address_pin="0x88", measurement_unit="LUX"),
-            Sensor(identifier="SNS-05", name="Air Quality", bus_interface="API", address_pin="https://air.tehran.ir/DesktopModules/TehranWeather/Api/Weather/AQINow", measurement_unit="AQI")
+            Sensor(identifier="SNS-01", name="System Voltage", bus_interface="ADC", address_pin="1", measurement_unit="VDC"),
+            Sensor(identifier="SNS-02", name="Temperature", bus_interface="I2C", address_pin="0x40_T", measurement_unit="°C"),
+            Sensor(identifier="SNS-03", name="Humidity", bus_interface="I2C", address_pin="0x40_H", measurement_unit="%RH"),
+            Sensor(identifier="SNS-04", name="Light Sensor", bus_interface="I2C", address_pin="0x23", measurement_unit="LUX")
         ]
         db.session.add_all(default_sensors)
         print("Default sensors provisioned.")

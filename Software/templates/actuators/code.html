@@ -25,8 +25,7 @@
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-tertiary shadow-[0_0_8px_rgba(101,242,181,0.8)]"></span>
           <span class="font-telemetry-sm text-telemetry-sm text-on-surface">
-            <span class="font-bold text-tertiary">{{ actuators|selectattr('current_state', 'equalto', True)|list|length }}</span> Engaged
-          </span>
+          <span id="engaged-count" class="font-bold text-tertiary">{{ actuators|selectattr('current_state', 'equalto', True)|list|length }}</span> Engaged          </span>
         </div>
         <div class="h-3 w-px bg-surface-bright"></div>
         <div class="flex items-center gap-1.5">
@@ -63,20 +62,15 @@
       {% set state_text = ('CONDUCTION' if is_active else 'BLOCKING') if is_mosfet else ('ENERGIZED' if is_active else 'OPEN CIRCUIT') %}
       {% set state_text_color = 'text-on-surface' if is_active else 'text-outline' %}
       
-      <div class="actuator-node flex flex-col justify-between p-space-md bg-surface-container rounded-lg shadow-sm relative overflow-hidden group hover:bg-surface-container-high transition-all border border-surface-container-highest" data-type="{{ act.channel_type|lower }}">
+      <div class="actuator-node flex flex-col justify-between p-space-md bg-surface-container rounded-lg shadow-sm relative overflow-hidden group hover:bg-surface-container-high transition-all border border-surface-container-highest" data-act-card-id="{{ act.id }}" data-type="{{ act.channel_type|lower }}">
         
         <!-- Hardware Indicator Strip -->
-        {% if is_active %}
-          <div class="absolute top-0 right-0 w-2 h-full bg-{{ accent_class }} shadow-[0_0_12px_currentColor]"></div>
-        {% else %}
-          <div class="absolute top-0 right-0 w-2 h-full bg-surface-bright"></div>
-        {% endif %}
-        
+        <div class="act-strip absolute top-0 right-0 w-2 h-full {% if is_active %}bg-{{ accent_class }} shadow-[0_0_12px_currentColor]{% else %}bg-surface-bright{% endif %} transition-colors"></div>
         <!-- Header -->
         <div class="flex items-start justify-between mb-space-md pr-3">
           <div class="flex flex-col">
             <div class="flex items-center gap-2 mb-1">
-              <span class="font-label-caps text-label-caps {% if is_active %}text-{{ accent_class }}{% else %}text-outline{% endif %} uppercase tracking-widest font-bold">{{ act.identifier }}</span>
+              <span class="act-id-label font-label-caps text-label-caps {% if is_active %}text-{{ accent_class }}{% else %}text-outline{% endif %} uppercase tracking-widest font-bold">{{ act.identifier }}</span>
               <span class="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface-variant text-[9px] font-bold">{{ act.channel_type }}</span>
             </div>
             <span class="font-headline-sm text-headline-sm text-on-surface font-bold truncate">{{ act.name }}</span>
@@ -87,11 +81,11 @@
         <div class="flex flex-col gap-space-sm mt-auto relative z-10">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-space-xs">
-              <span class="w-2 h-2 rounded-full {{ state_dot }}"></span>
-              <span class="font-telemetry-sm text-telemetry-sm {{ state_text_color }}">{{ state_text }}</span>
+              <span class="act-state-dot w-2 h-2 rounded-full {{ state_dot }}"></span>
+              <span class="act-state-text font-telemetry-sm text-telemetry-sm {{ state_text_color }}">{{ state_text }}</span>
             </div>
             
-            <button class="toggle-actuator-btn cursor-pointer px-space-md py-space-xs rounded font-headline-sm text-headline-sm shadow-sm font-bold transition-all {% if is_active %}bg-{{ accent_class }} text-background hover:brightness-110{% else %}bg-surface-container-highest text-on-surface-variant hover:text-on-surface{% endif %}" data-act-id="{{ act.id }}" data-current-state="{{ 'true' if is_active else 'false' }}">
+            <button class="toggle-actuator-btn cursor-pointer px-space-md py-space-xs rounded font-headline-sm text-headline-sm shadow-sm font-bold transition-all {% if is_active %}bg-{{ accent_class }} text-background hover:brightness-110{% else %}bg-surface-container-highest text-on-surface-variant hover:text-on-surface{% endif %}" data-act-id="{{ act.id }}" data-channel-type="{{ act.channel_type }}" data-current-state="{{ 'true' if is_active else 'false' }}">
               {{ 'ENGAGED' if is_active else 'DISENGAGED' }}
             </button>
           </div>
@@ -198,16 +192,88 @@
       });
     });
 
-    // --- 2. Live State Toggle (AJAX) ---
+    // --- 2. Live State Sync & Toggle (AJAX, no page reload) ---
+    const pendingToggles = new Set();
+
+    function applyActuatorCardState(act) {
+      const card = document.querySelector(`.actuator-node[data-act-card-id="${act.id}"]`);
+      if (!card || pendingToggles.has(String(act.id))) return;
+
+      const isMosfet = act.channel_type === 'MOSFET';
+      const isActive = Boolean(act.current_state);
+      const accent = isMosfet ? 'primary' : 'tertiary';
+
+      const strip = card.querySelector('.act-strip');
+      if (strip) {
+        strip.className = `act-strip absolute top-0 right-0 w-2 h-full transition-colors ${
+          isActive ? `bg-${accent} shadow-[0_0_12px_currentColor]` : 'bg-surface-bright'
+        }`;
+      }
+
+      const idLabel = card.querySelector('.act-id-label');
+      if (idLabel) {
+        idLabel.className = `act-id-label font-label-caps text-label-caps uppercase tracking-widest font-bold ${
+          isActive ? `text-${accent}` : 'text-outline'
+        }`;
+      }
+
+      const dot = card.querySelector('.act-state-dot');
+      if (dot) {
+        dot.className = `act-state-dot w-2 h-2 rounded-full ${
+          isActive ? `bg-${accent} animate-pulse` : 'bg-outline'
+        }`;
+      }
+
+      const stateText = card.querySelector('.act-state-text');
+      if (stateText) {
+        stateText.textContent = isMosfet
+          ? (isActive ? 'CONDUCTION' : 'BLOCKING')
+          : (isActive ? 'ENERGIZED' : 'OPEN CIRCUIT');
+        stateText.className = `act-state-text font-telemetry-sm text-telemetry-sm ${
+          isActive ? 'text-on-surface' : 'text-outline'
+        }`;
+      }
+
+      const btn = card.querySelector('.toggle-actuator-btn');
+      if (btn) {
+        btn.setAttribute('data-current-state', isActive ? 'true' : 'false');
+        btn.textContent = isActive ? 'ENGAGED' : 'DISENGAGED';
+        btn.disabled = false;
+        btn.className = `toggle-actuator-btn cursor-pointer px-space-md py-space-xs rounded font-headline-sm text-headline-sm shadow-sm font-bold transition-all ${
+          isActive
+            ? `bg-${accent} text-background hover:brightness-110`
+            : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface'
+        }`;
+      }
+    }
+
+    function syncActuatorStates() {
+      fetch('/api/actuators')
+        .then(res => res.json())
+        .then(data => {
+          if (!data.actuators) return;
+          let engagedCount = 0;
+          data.actuators.forEach(act => {
+            if (act.current_state) engagedCount++;
+            applyActuatorCardState(act);
+          });
+          const countEl = document.getElementById('engaged-count');
+          if (countEl) countEl.textContent = engagedCount;
+        })
+        .catch(err => console.error("Actuator sync failed:", err));
+    }
+
     document.querySelectorAll('.toggle-actuator-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
-        const id = e.currentTarget.getAttribute('data-act-id');
-        const isCurrentlyActive = e.currentTarget.getAttribute('data-current-state') === 'true';
-        const newState = !isCurrentlyActive; 
-        
-        const originalText = e.currentTarget.textContent;
-        e.currentTarget.textContent = "WAIT...";
-        e.currentTarget.disabled = true;
+        const button = e.currentTarget;
+        const id = button.getAttribute('data-act-id');
+        const isCurrentlyActive = button.getAttribute('data-current-state') === 'true';
+        const newState = !isCurrentlyActive;
+
+        const originalText = button.textContent;
+        button.textContent = "WAIT...";
+        button.disabled = true;
+        pendingToggles.add(id);
 
         fetch(`/api/actuators/${id}/toggle`, {
           method: 'POST',
@@ -216,16 +282,23 @@
         })
         .then(res => res.json())
         .then(data => {
+          pendingToggles.delete(id);
           showToast(data.message, "success");
-          setTimeout(() => window.location.reload(), 400); 
+          if (data.actuator) {
+            applyActuatorCardState(data.actuator);
+          }
+          syncActuatorStates();
         })
         .catch(() => {
+          pendingToggles.delete(id);
           showToast("Failed to toggle state.", "error");
-          e.currentTarget.textContent = originalText;
-          e.currentTarget.disabled = false;
+          button.textContent = originalText;
+          button.disabled = false;
         });
       });
     });
+
+    setInterval(syncActuatorStates, 3000);
 
     // --- 3. Modal Form Logic (Edit Only) ---
     const modal = document.getElementById('edit-modal');

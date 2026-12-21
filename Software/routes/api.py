@@ -1,132 +1,230 @@
-import json
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+
 from flask import Blueprint, jsonify, current_app, request
 from flask_login import login_required
 import requests
 
-from mqtt_handler import publish_hardware_config
-from extensions import mqtt
+from mqtt_handler import (
+    publish_hardware_config,
+    fetch_api_sensor_value,
+    evaluate_automation_rules,
+)
 from models import db, Sensor, SensorReading, Actuator, AutomationRule, ActivityLog, log_event
+from hardware_config import (
+    MAX_HARDWARE_SENSORS,
+    HARDWARE_BUSES,
+    GPIO_BUSES,
+    is_supported_hardware_sensor,
+)
+
+from mqtt_handler import (
+    publish_hardware_config,
+    fetch_api_sensor_value,
+    evaluate_automation_rules,
+    get_system_status,
+)
 
 api_bp = Blueprint("api", __name__)
+
+def _validated_sensor_data(data):
+    if not isinstance(data, dict):
+        return None, "A JSON object is required."
+
+    identifier = str(data.get("identifier") or "").strip()
+    name = str(data.get("name") or "").strip()
+    bus = str(data.get("bus_interface") or "").strip().upper()
+    address_pin = str(data.get("address_pin") or "").strip()
+    measurement_unit = str(data.get("measurement_unit") or "").strip()
+
+    if not identifier or len(identifier) > 20:
+        return None, "Identifier is required and must be 20 characters or fewer."
+    if not name or len(name) > 100:
+        return None, "Name is required and must be 100 characters or fewer."
+    if not measurement_unit or len(measurement_unit) > 10:
+        return None, "Unit is required and must be 10 characters or fewer."
+    if not address_pin:
+        return None, "Address, pin, or URL is required."
+    if bus not in ("ADC", "DIGITAL", "I2C", "API"):
+        return None, "Bus interface must be ADC, DIGITAL, I2C, or API."
+
+    if bus == "API":
+        try:
+            parsed_url = urlsplit(address_pin)
+            if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+                return None, "API sensor address must be an HTTP or HTTPS URL."
+        except ValueError:
+            return None, "API sensor address must be a valid HTTP or HTTPS URL."
+    elif not is_supported_hardware_sensor(bus, address_pin):
+        if bus in GPIO_BUSES:
+            return None, f"ESP32-C3 {bus} pins must be GPIO 0 through 4."
+        return None, "I2C channel must be 0x40_T, 0x40_H, or 0x23."
+
+    return {
+        "identifier": identifier,
+        "name": name,
+        "bus_interface": bus,
+        "address_pin": address_pin,
+        "measurement_unit": measurement_unit,
+    }, None
+
+
+def _active_hardware_sensor_count(exclude_sensor_id=None):
+    query = Sensor.query.filter(
+        Sensor.is_active.is_(True),
+        Sensor.bus_interface.in_(HARDWARE_BUSES),
+    )
+    if exclude_sensor_id is not None:
+        query = query.filter(Sensor.id != exclude_sensor_id)
+    return sum(
+        is_supported_hardware_sensor(sensor.bus_interface, sensor.address_pin)
+        for sensor in query.all()
+    )
+
+
+def _find_hardware_pin_conflict(bus, pin, exclude_sensor_id=None):
+    if bus == "API":
+        return None
+
+    query = Sensor.query
+    if exclude_sensor_id is not None:
+        query = query.filter(Sensor.id != exclude_sensor_id)
+
+    if bus in GPIO_BUSES:
+        return query.filter(
+            Sensor.bus_interface.in_(GPIO_BUSES),
+            Sensor.address_pin == pin,
+        ).first()
+
+    return query.filter_by(bus_interface=bus, address_pin=pin).first()
+
+@api_bp.route("/status")
+@login_required
+def system_status():
+    return jsonify(get_system_status()), 200
+
 
 @api_bp.route("/telemetry/<identifier>")
 @login_required
 def get_sensor_telemetry(identifier):
     sensor = Sensor.query.filter_by(identifier=identifier, is_active=True).first_or_404()
 
-    if sensor.bus_interface == 'API':
+    latest = (
+        SensorReading.query.filter_by(sensor_id=sensor.id)
+        .order_by(SensorReading.timestamp.desc())
+        .first()
+    )
+
+    if sensor.bus_interface == "API":
+        # Return fresh cached value from background poller if < 10s old
+        if latest and (datetime.utcnow() - latest.timestamp) < timedelta(seconds=10):
+            return jsonify({"value": latest.value})
+
         try:
-            response = requests.get(sensor.address_pin, timeout=3)
-            if response.ok:
-                try:
-                    val = float(response.json())
-                except ValueError:
-                    val = float(response.text.strip('" '))
-                return jsonify({"value": val})
-        except Exception:
+            val = fetch_api_sensor_value(
+                sensor.address_pin,
+                timeout=current_app.config["EXTERNAL_API_TIMEOUT"],
+            )
+            db.session.add(SensorReading(sensor_id=sensor.id, value=val))
+            db.session.commit()
+            evaluate_automation_rules({sensor.identifier: val})
+            return jsonify({"value": val})
+        except (requests.RequestException, TypeError, ValueError) as error:
+            current_app.logger.warning(
+                "API sensor request failed for %s: %s", identifier, error
+            )
             return jsonify({"value": "--"})
-    else:
-        latest = SensorReading.query.filter_by(sensor_id=sensor.id)\
-                                    .order_by(SensorReading.timestamp.desc())\
-                                    .first()
-        return jsonify({"value": latest.value if latest else "--"})
+
+    return jsonify({"value": latest.value if latest else "--"})
 
 
 # --- SENSORS ---
-@api_bp.route('/sensors/add', methods=['POST'])
+@api_bp.route("/sensors/add", methods=["POST"])
 @login_required
 def add_sensor():
-    data = request.json
-    
-    identifier = data.get('identifier')
-    bus = data.get('bus_interface')
-    pin = str(data.get('address_pin')).strip()
-    
-    # 1. Check for duplicate identifier
+    data, error = _validated_sensor_data(request.get_json(silent=True))
+    if error:
+        return jsonify({"status": "error", "message": error}), 400
+
+    identifier = data["identifier"]
+    bus = data["bus_interface"]
+    pin = data["address_pin"]
+
     if Sensor.query.filter_by(identifier=identifier).first():
         return jsonify({"status": "error", "message": "A sensor with this Identifier already exists."}), 409
 
-    # 2. Check for System Reserved Pins
-    RESERVED_PINS = ['5', '6', '10', '18', '7', '8']
-    if bus == 'ADC' and pin in RESERVED_PINS:
+    conflict = _find_hardware_pin_conflict(bus, pin)
+    if conflict:
         return jsonify({
-            "status": "error", 
-            "message": f"Pin {pin} is locked. It is reserved for system Actuators or I2C."
+            "status": "error",
+            "message": f"Conflict: Pin/Address '{pin}' is already allocated to '{conflict.identifier}' ({conflict.bus_interface}).",
         }), 409
 
-    # 3. Check for Hardware Pin Collisions
-    # Prevents assigning the same ADC pin or exact I2C virtual channel twice
-    if bus != 'API':
-        conflict = Sensor.query.filter_by(bus_interface=bus, address_pin=pin).first()
-        if conflict:
-            return jsonify({
-                "status": "error", 
-                "message": f"Conflict: {bus} Address/Pin '{pin}' is already allocated to '{conflict.identifier}'."
-            }), 409
+    if bus in HARDWARE_BUSES and _active_hardware_sensor_count() >= MAX_HARDWARE_SENSORS:
+        return jsonify({
+            "status": "error",
+            "message": f"The ESP32 supports at most {MAX_HARDWARE_SENSORS} configured sensors.",
+        }), 409
 
-    # --- SAVE NEW SENSOR ---
     new_sensor = Sensor(
-        identifier=identifier,
-        name=data.get('name'),
+        identifier=data["identifier"],
+        name=data["name"],
         bus_interface=bus,
         address_pin=pin,
-        measurement_unit=data.get('measurement_unit'),
-        is_active=True
+        measurement_unit=data["measurement_unit"],
+        is_active=True,
     )
-    
+
     db.session.add(new_sensor)
     db.session.commit()
 
     log_event("CONFIG", new_sensor.identifier, f"New transducer provisioned: {new_sensor.name}", "INFO")
     publish_hardware_config()
-    
+
     return jsonify({"status": "success", "message": "Transducer provisioned successfully."}), 200
 
 
-@api_bp.route('/sensors/<int:sensor_id>/edit', methods=['POST'])
+@api_bp.route("/sensors/<int:sensor_id>/edit", methods=["POST"])
 @login_required
 def edit_sensor(sensor_id):
     sensor = Sensor.query.get_or_404(sensor_id)
-    data = request.json
-    
-    identifier = data.get('identifier')
-    bus = data.get('bus_interface')
-    pin = str(data.get('address_pin')).strip()
-    
-    # 1. Check if identifier is being changed to an existing one
+    data, error = _validated_sensor_data(request.get_json(silent=True))
+    if error:
+        return jsonify({"status": "error", "message": error}), 400
+
+    identifier = data["identifier"]
+    bus = data["bus_interface"]
+    pin = data["address_pin"]
+
     id_overlap = Sensor.query.filter(Sensor.id != sensor_id, Sensor.identifier == identifier).first()
     if id_overlap:
         return jsonify({"status": "error", "message": "Identifier is already in use by another sensor."}), 409
 
-    # 2. Check for System Reserved Pins
-    RESERVED_PINS = ['5', '6', '10', '18', '7', '8']
-    if bus == 'ADC' and pin in RESERVED_PINS:
+    pin_overlap = _find_hardware_pin_conflict(bus, pin, exclude_sensor_id=sensor_id)
+    if pin_overlap:
         return jsonify({
-            "status": "error", 
-            "message": f"Pin {pin} is locked. It is reserved for system Actuators or I2C."
+            "status": "error",
+            "message": f"Conflict: Pin/Address '{pin}' is already allocated to '{pin_overlap.identifier}' ({pin_overlap.bus_interface}).",
         }), 409
 
-    # 3. Check for Hardware Pin Collisions (excluding itself)
-    if bus != 'API':
-        pin_overlap = Sensor.query.filter(Sensor.id != sensor_id, Sensor.bus_interface == bus, Sensor.address_pin == pin).first()
-        if pin_overlap:
+    if sensor.is_active and bus in HARDWARE_BUSES:
+        if _active_hardware_sensor_count(exclude_sensor_id=sensor_id) >= MAX_HARDWARE_SENSORS:
             return jsonify({
-                "status": "error", 
-                "message": f"Conflict: {bus} Address/Pin '{pin}' is already allocated to '{pin_overlap.identifier}'."
+                "status": "error",
+                "message": f"The ESP32 supports at most {MAX_HARDWARE_SENSORS} configured sensors.",
             }), 409
 
-    # --- UPDATE SENSOR ---
-    sensor.identifier = identifier
-    sensor.name = data.get('name')
+    sensor.identifier = data["identifier"]
+    sensor.name = data["name"]
     sensor.bus_interface = bus
     sensor.address_pin = pin
-    sensor.measurement_unit = data.get('measurement_unit')
-    
+    sensor.measurement_unit = data["measurement_unit"]
+
     db.session.commit()
 
     log_event("CONFIG", sensor.identifier, "Transducer firmware/settings updated.", "INFO")
     publish_hardware_config()
-    
+
     return jsonify({"status": "success", "message": "Transducer firmware updated."}), 200
 
 
@@ -179,106 +277,156 @@ def edit_actuator(act_id):
     log_event("CONFIG", act.identifier, f"Actuator logical name updated to '{act.name}'.", "INFO")
     return jsonify({"status": "success", "message": "Actuator firmware updated."}), 200
 
-@api_bp.route('/actuators/<int:act_id>/toggle', methods=['POST'])
+@api_bp.route("/actuators/<int:act_id>/toggle", methods=["POST"])
 @login_required
 def toggle_actuator(act_id):
     act = Actuator.query.get_or_404(act_id)
-    data = request.json
-    
-    act.current_state = data.get('current_state', False)
+    data = request.get_json(silent=True) or {}
+
+    act.current_state = bool(data.get("current_state", False))
     db.session.commit()
 
     state_str = "ENGAGED" if act.current_state else "DISENGAGED"
-    
-    # 1. Audit Archive Logging
+
     log_event(
         category="USER_ACTION",
         source=act.identifier,
         message=f"Manual override via Control Center. State set to {state_str}.",
-        severity="INFO"
+        severity="INFO",
     )
-    
-    # 2. Transmit to ESP32 Hardware
-    cmd_payload = {
-        "id": act.identifier,
-        "state": 1 if act.current_state else 0
-    }
-    mqtt.publish('voltpulse/actuators/cmd', json.dumps(cmd_payload))
 
-    return jsonify({"status": "success", "message": f"Hardware channel {state_str}."}), 200
+    publish_hardware_config()
+
+    return jsonify({
+        "status": "success",
+        "message": f"Hardware channel {state_str}.",
+        "actuator": {
+            "id": act.id,
+            "identifier": act.identifier,
+            "name": act.name,
+            "channel_type": act.channel_type,
+            "current_state": act.current_state,
+        },
+    }), 200
 
 
 # --- AUTOMATION RULES ---
-@api_bp.route('/rules/add', methods=['POST'])
+@api_bp.route("/rules/add", methods=["POST"])
 @login_required
 def add_rule():
-    data = request.json
-    source_sensor_id = data.get('source_sensor')
-    target_actuator_id = data.get('target_actuator')
-    
-    # 1. Exact Duplicate Check ONLY
+    data = request.get_json(silent=True) or {}
+    rule_name = str(data.get("rule_name") or "").strip()
+    comparator = str(data.get("comparator") or "").strip().lower()
+    target_command = str(data.get("target_command") or "").strip().lower()
+    priority = str(data.get("priority") or "NORMAL").strip().upper()
+
+    if not rule_name:
+        return jsonify({"status": "error", "message": "Rule name is required."}), 400
+    if comparator not in ("gt", "gte", "lt", "lte", "eq"):
+        return jsonify({"status": "error", "message": "Invalid comparator."}), 400
+    if target_command not in ("on", "off"):
+        return jsonify({"status": "error", "message": "Target command must be 'on' or 'off'."}), 400
+
+    try:
+        source_sensor_id = int(data.get("source_sensor"))
+        target_actuator_id = int(data.get("target_actuator"))
+        threshold_value = float(data.get("threshold_value"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Invalid sensor, actuator, or threshold."}), 400
+
+    source_sensor = Sensor.query.filter_by(id=source_sensor_id, is_active=True).first()
+    if not source_sensor:
+        return jsonify({"status": "error", "message": "Selected sensor does not exist or is inactive."}), 400
+
+    target_actuator = Actuator.query.get(target_actuator_id)
+    if not target_actuator:
+        return jsonify({"status": "error", "message": "Selected actuator does not exist."}), 400
+
     duplicate = AutomationRule.query.filter_by(
         source_sensor_id=source_sensor_id,
-        comparator=data.get('comparator'),
-        threshold_value=float(data.get('threshold_value')),
-        target_actuator_id=target_actuator_id
+        comparator=comparator,
+        threshold_value=threshold_value,
+        target_actuator_id=target_actuator_id,
     ).first()
-    
     if duplicate:
         return jsonify({"status": "error", "message": "Conflict: An identical rule condition already exists for this actuator."}), 409
 
     new_rule = AutomationRule(
-        rule_name=data.get('rule_name'),
-        description=data.get('rule_desc'),
-        priority=data.get('priority'),
+        rule_name=rule_name,
+        description=data.get("rule_desc"),
+        priority=priority,
         source_sensor_id=source_sensor_id,
-        comparator=data.get('comparator'),
-        threshold_value=float(data.get('threshold_value')),
+        comparator=comparator,
+        threshold_value=threshold_value,
         target_actuator_id=target_actuator_id,
-        target_command=data.get('target_command'),
-        is_active=True
+        target_command=target_command,
+        is_active=True,
     )
-    
+
     db.session.add(new_rule)
     db.session.commit()
-    
-    log_event("CONFIG", new_rule.rule_name, "New automation rule deployed.", "SUCCESS")
-    return jsonify({"status": "success", "message": "Rule successfully deployed to hardware loop!"}), 200
 
-@api_bp.route('/rules/<int:rule_id>/edit', methods=['POST'])
+    log_event("CONFIG", new_rule.rule_name, "New automation rule deployed.", "SUCCESS")
+    return jsonify({"status": "success", "message": "Rule successfully deployed to automation loop!"}), 200
+
+
+@api_bp.route("/rules/<int:rule_id>/edit", methods=["POST"])
 @login_required
 def edit_rule(rule_id):
     rule = AutomationRule.query.get_or_404(rule_id)
-    data = request.json
+    data = request.get_json(silent=True) or {}
+    rule_name = str(data.get("rule_name") or "").strip()
+    comparator = str(data.get("comparator") or "").strip().lower()
+    target_command = str(data.get("target_command") or "").strip().lower()
+    priority = str(data.get("priority") or "NORMAL").strip().upper()
 
-    source_sensor_id = int(data.get('source_sensor'))
-    target_actuator_id = int(data.get('target_actuator'))
+    if not rule_name:
+        return jsonify({"status": "error", "message": "Rule name is required."}), 400
+    if comparator not in ("gt", "gte", "lt", "lte", "eq"):
+        return jsonify({"status": "error", "message": "Invalid comparator."}), 400
+    if target_command not in ("on", "off"):
+        return jsonify({"status": "error", "message": "Target command must be 'on' or 'off'."}), 400
 
-    # 1. Exact Duplicate Check ONLY (excluding the current rule being edited)
+    try:
+        source_sensor_id = int(data.get("source_sensor"))
+        target_actuator_id = int(data.get("target_actuator"))
+        threshold_value = float(data.get("threshold_value"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Invalid sensor, actuator, or threshold."}), 400
+
+    source_sensor = Sensor.query.filter_by(id=source_sensor_id, is_active=True).first()
+    if not source_sensor:
+        return jsonify({"status": "error", "message": "Selected sensor does not exist or is inactive."}), 400
+
+    target_actuator = Actuator.query.get(target_actuator_id)
+    if not target_actuator:
+        return jsonify({"status": "error", "message": "Selected actuator does not exist."}), 400
+
     duplicate = AutomationRule.query.filter(
         AutomationRule.id != rule_id,
         AutomationRule.source_sensor_id == source_sensor_id,
-        AutomationRule.comparator == data.get('comparator'),
-        AutomationRule.threshold_value == float(data.get('threshold_value')),
-        AutomationRule.target_actuator_id == target_actuator_id
+        AutomationRule.comparator == comparator,
+        AutomationRule.threshold_value == threshold_value,
+        AutomationRule.target_actuator_id == target_actuator_id,
     ).first()
-
     if duplicate:
         return jsonify({"status": "error", "message": "Conflict: An identical rule condition already exists for this actuator."}), 409
 
-    rule.rule_name = data.get('rule_name')
-    rule.description = data.get('rule_desc')
-    rule.priority = data.get('priority')
+    rule.rule_name = rule_name
+    rule.description = data.get("rule_desc")
+    rule.priority = priority
     rule.source_sensor_id = source_sensor_id
-    rule.comparator = data.get('comparator')
-    rule.threshold_value = float(data.get('threshold_value'))
+    rule.comparator = comparator
+    rule.threshold_value = threshold_value
     rule.target_actuator_id = target_actuator_id
-    rule.target_command = data.get('target_command')
+    rule.target_command = target_command
 
     db.session.commit()
-    
+
     log_event("CONFIG", rule.rule_name, "Rule logic updated.", "INFO")
     return jsonify({"status": "success", "message": f"Rule '{rule.rule_name}' updated successfully."}), 200
+
+
 @api_bp.route('/rules/<int:rule_id>/toggle', methods=['POST'])
 @login_required
 def toggle_rule(rule_id):

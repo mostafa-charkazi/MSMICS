@@ -30,10 +30,19 @@
 
     <!-- Right Side: Status, User Menu & Hamburger Toggle -->
     <div class="flex items-center gap-space-md">
-      <div class="hidden md:flex items-center gap-space-xs px-space-sm py-space-xs rounded bg-surface-container-low">
-        <div class="flex items-center gap-space-xs px-space-xs"><span class="material-symbols-outlined text-primary-container text-[14px]">memory</span><span class="font-label-caps text-label-caps text-on-surface">ESP32-C3</span></div>
-        <div class="flex items-center gap-space-xs px-space-xs"><span class="material-symbols-outlined text-tertiary text-[14px]">wifi</span><span class="font-label-caps text-label-caps text-tertiary">Wi-Fi 4 @ 2.4GHz</span></div>
-        <div class="flex items-center gap-space-xs px-space-xs"><span class="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse"></span><span class="font-label-caps text-label-caps text-on-surface">ONLINE</span></div>
+      <div id="esp32-status-badge" class="hidden md:flex items-center gap-space-xs px-space-sm py-space-xs rounded bg-surface-container-low" title="Waiting for ESP32 status...">
+        <div class="flex items-center gap-space-xs px-space-xs">
+          <span class="material-symbols-outlined text-primary-container text-[14px]">memory</span>
+          <span class="font-label-caps text-label-caps text-on-surface">ESP32-C3</span>
+        </div>
+        <div class="flex items-center gap-space-xs px-space-xs">
+          <span id="esp32-wifi-icon" class="material-symbols-outlined text-outline text-[14px]">wifi_off</span>
+          <span id="esp32-wifi-text" class="font-label-caps text-label-caps text-outline">Wi-Fi 4 @ 2.4GHz</span>
+        </div>
+        <div class="flex items-center gap-space-xs px-space-xs">
+          <span id="esp32-status-dot" class="w-1.5 h-1.5 rounded-full bg-outline"></span>
+          <span id="esp32-status-text" class="font-label-caps text-label-caps text-outline">CHECKING</span>
+        </div>
       </div>
       
       <div class="flex items-center gap-space-sm relative">

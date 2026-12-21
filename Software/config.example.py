@@ -23,6 +23,5 @@ class Config:
     MQTT_KEEPALIVE = 5
     MQTT_TLS_ENABLED = False
 
-    # External API Integrations (For Test ONlY)
+    # External API Integrations
     EXTERNAL_API_TIMEOUT = int(os.environ.get('API_TIMEOUT', 3))
-    TEHRAN_AQI_URL = "https://air.tehran.ir/DesktopModules/AirService/Api/Air/AQINow"
