@@ -18,7 +18,7 @@
         <span class="w-1.5 h-1.5 bg-secondary animate-pulse shadow-[0_0_8px_currentColor]"></span>
       </div>
       <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-bold">Transducer Matrix</h1>
-      <p class="font-body-md text-body-md text-on-surface-variant mt-1">Manage I2C sensors, analog/digital GPIO channels, and API integrations.</p>
+      <p class="font-body-md text-body-md text-on-surface-variant mt-1">Manage I2C sensors, calibrated analog/digital GPIO channels, and API integrations.</p>
     </div>
 
     <div class="flex flex-wrap items-center gap-space-md">
@@ -73,6 +73,10 @@
         {% set color = 'primary' %} {% set icon = 'sensors' %}
       {% endif %}
 
+      {% set cal_scale = sensor.calibration_scale if sensor.calibration_scale is not none else 1.0 %}
+      {% set cal_offset = sensor.calibration_offset if sensor.calibration_offset is not none else 0.0 %}
+      {% set is_calibrated = (sensor.bus_interface != 'DIGITAL') and ((cal_scale != 1.0) or (cal_offset != 0.0)) %}
+
       <article class="sensor-node flex flex-col p-space-md bg-surface-container-lowest border border-surface-container shadow-md hover:border-{{ color }}/40 hover:shadow-[0_4px_20px_rgba(0,0,0,0.1)] transition-all rounded-xl relative group" data-bus="{{ sensor.bus_interface|upper }}">
 
         <!-- Glow Decorator -->
@@ -80,7 +84,7 @@
 
         <!-- Header Row -->
         <div class="flex justify-between items-start z-10 mb-space-md">
-          <div class="flex items-center gap-space-sm">
+          <div class="flex items-center gap-space-sm min-w-0">
             <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center border border-surface-container-highest text-{{ color }} shadow-inner shrink-0">
               <span class="material-symbols-outlined text-[20px]">{{ icon }}</span>
             </div>
@@ -88,6 +92,12 @@
               <div class="flex items-center gap-1.5 mb-0.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-{{ color }} {% if sensor.is_active %}animate-pulse shadow-[0_0_8px_currentColor]{% endif %}"></span>
                 <span class="font-label-caps text-[10px] text-{{ color }} tracking-widest">{{ sensor.identifier }}</span>
+                {% if is_calibrated %}
+                  <span class="px-1.5 py-0.5 rounded bg-primary/15 border border-primary/30 text-primary font-telemetry-sm text-[9px] font-bold"
+                        title="Calibration active: y = {{ '%g' % cal_scale }} × raw {{ '+' if cal_offset >= 0 else '' }}{{ '%g' % cal_offset }}">
+                    CAL
+                  </span>
+                {% endif %}
               </div>
               <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold truncate max-w-[150px]" title="{{ sensor.name }}">{{ sensor.name }}</h3>
             </div>
@@ -130,9 +140,15 @@
               <span class="material-symbols-outlined text-[16px]">insights</span>
             </a>
             <button class="edit-sensor-btn w-8 h-8 rounded-md bg-surface-container hover:bg-surface-container-high border border-surface-container-highest flex items-center justify-center text-on-surface-variant hover:text-primary transition-all shadow-sm cursor-pointer"
-              data-id="{{ sensor.id }}" data-identifier="{{ sensor.identifier }}" data-name="{{ sensor.name }}"
-              data-bus="{{ sensor.bus_interface }}" data-address="{{ sensor.address_pin }}"
-              data-unit="{{ sensor.measurement_unit }}" title="Configure Transducer">
+              data-id="{{ sensor.id }}"
+              data-identifier="{{ sensor.identifier }}"
+              data-name="{{ sensor.name }}"
+              data-bus="{{ sensor.bus_interface }}"
+              data-address="{{ sensor.address_pin }}"
+              data-unit="{{ sensor.measurement_unit }}"
+              data-scale="{{ '%g' % cal_scale }}"
+              data-offset="{{ '%g' % cal_offset }}"
+              title="Configure Transducer">
               <span class="material-symbols-outlined text-[16px]">settings</span>
             </button>
             <button class="w-8 h-8 rounded-md bg-surface-container hover:bg-error/10 border border-surface-container-highest hover:border-error/30 flex items-center justify-center text-on-surface-variant hover:text-error transition-all shadow-sm cursor-pointer"
@@ -157,9 +173,9 @@
 
   </div>
 
-  <!-- Command Palette Modal (Add / Edit) -->
+  <!-- Command Palette Modal (Add / Edit with Calibration) -->
   <div id="register-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4 transition-opacity">
-    <div class="bg-surface-container-low border border-primary/20 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col relative">
+    <div class="bg-surface-container-low border border-primary/20 rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto flex flex-col relative">
       <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50"></div>
 
       <div class="flex items-center justify-between p-space-md border-b border-surface-container bg-surface-container-lowest">
@@ -169,7 +185,7 @@
           </span>
           <h3 id="modal-title" class="font-headline-md text-headline-md text-on-surface font-bold">Register Transducer</h3>
         </div>
-        <button id="close-register-modal" class="text-on-surface-variant hover:text-error transition-colors">
+        <button id="close-register-modal" class="text-on-surface-variant hover:text-error transition-colors cursor-pointer">
           <span class="material-symbols-outlined text-[20px]">close</span>
         </button>
       </div>
@@ -184,13 +200,13 @@
           </div>
           <div>
             <label class="block font-label-caps text-[10px] text-on-surface-variant mb-1.5 tracking-wider">UNIT</label>
-            <input id="modal-unit" required class="w-full bg-surface-container-lowest text-on-surface font-headline-sm px-space-sm py-2 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner" placeholder="e.g. °C, LUX, VDC, STATE" type="text">
+            <input id="modal-unit" required class="w-full bg-surface-container-lowest text-on-surface font-headline-sm px-space-sm py-2 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner" placeholder="e.g. °C, LUX, VDC, %" type="text">
           </div>
         </div>
 
         <div>
           <label class="block font-label-caps text-[10px] text-on-surface-variant mb-1.5 tracking-wider">TRANSDUCER NAME</label>
-          <input id="modal-name" required class="w-full bg-surface-container-lowest text-on-surface font-body-sm px-space-sm py-2.5 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner" placeholder="e.g. Door Switch / System Voltage" type="text">
+          <input id="modal-name" required class="w-full bg-surface-container-lowest text-on-surface font-body-sm px-space-sm py-2.5 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner" placeholder="e.g. Battery Pack Voltage / Soil Moisture" type="text">
         </div>
 
         <div class="flex flex-col gap-space-md">
@@ -223,9 +239,46 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-space-sm pt-space-md mt-space-sm border-t border-surface-container">
-          <button type="button" id="cancel-register-modal" class="px-space-md py-2.5 rounded-lg border border-surface-container-highest text-on-surface hover:bg-surface-container transition-colors font-headline-sm text-headline-sm font-bold">Cancel</button>
-          <button type="submit" id="save-sensor-btn" class="px-space-lg py-2.5 rounded-lg bg-primary text-background font-headline-sm text-headline-sm font-bold shadow-[0_4px_14px_rgba(0,240,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center gap-2">
+        <!-- Linear Calibration Section (y = Scale × Raw + Offset) -->
+        <div id="calibration-section" class="p-space-md rounded-lg bg-surface-container border border-surface-container-highest flex flex-col gap-3">
+          <div class="flex flex-col items-start gap-1.5">
+            <div class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px] text-primary">straighten</span>
+              <span class="font-label-caps text-[10px] text-primary font-bold tracking-wider">LINEAR CALIBRATION (y = m·x + b)</span>
+            </div>
+            <select id="modal-cal-preset" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-2 py-1 rounded font-telemetry-sm text-[11px] focus:outline-none focus:border-primary cursor-pointer">
+              <option value="">Quick Preset...</option>
+              <option value="1,0">Raw 1:1 (Default)</option>
+              <option value="4,0">Voltage Divider 4:1 (0–13.2V)</option>
+              <option value="5,0">Voltage Divider 5:1 (0–16.5V)</option>
+              <option value="100,0">LM35 Temp (10mV/°C)</option>
+              <option value="30.303,0">0–3.3V → 0–100%</option>
+              <option value="-30.303,100">Inverted 3.3–0V → 0–100%</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-space-sm">
+            <div>
+              <label class="block font-label-caps text-[9px] text-on-surface-variant mb-1 tracking-wider">SCALE (m)</label>
+              <input id="modal-scale" type="number" step="any" value="1" required
+                class="w-full bg-surface-container-lowest text-on-surface font-telemetry-sm text-telemetry-sm px-space-sm py-2 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner">
+            </div>
+            <div>
+              <label class="block font-label-caps text-[9px] text-on-surface-variant mb-1 tracking-wider">OFFSET (b)</label>
+              <input id="modal-offset" type="number" step="any" value="0" required
+                class="w-full bg-surface-container-lowest text-on-surface font-telemetry-sm text-telemetry-sm px-space-sm py-2 rounded focus:outline-none focus:border-primary border border-surface-container shadow-inner">
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-surface-container-lowest border border-surface-container font-telemetry-sm text-[11px] text-on-surface-variant">
+            <span>Preview (Raw 1.00):</span>
+            <strong id="cal-preview" class="text-primary">1.00</strong>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-space-sm pt-space-md mt-space-xs border-t border-surface-container">
+          <button type="button" id="cancel-register-modal" class="px-space-md py-2.5 rounded-lg border border-surface-container-highest text-on-surface hover:bg-surface-container transition-colors font-headline-sm text-headline-sm font-bold cursor-pointer">Cancel</button>
+          <button type="submit" id="save-sensor-btn" class="px-space-lg py-2.5 rounded-lg bg-primary text-background font-headline-sm text-headline-sm font-bold shadow-[0_4px_14px_rgba(0,240,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 cursor-pointer">
             <span class="material-symbols-outlined text-[18px]">cloud_upload</span>
             <span id="save-btn-text">Save Setup</span>
           </button>
@@ -426,7 +479,57 @@
       searchInput.addEventListener('input', applySensorFilters);
     }
 
-    // --- 3. Modal Form (Add / Edit) ---
+    // --- 3. Calibration Preview & Presets ---
+    const scaleInput = document.getElementById('modal-scale');
+    const offsetInput = document.getElementById('modal-offset');
+    const unitInput = document.getElementById('modal-unit');
+    const calPreset = document.getElementById('modal-cal-preset');
+    const calPreview = document.getElementById('cal-preview');
+
+    function updateCalibrationPreview() {
+      const m = parseFloat(scaleInput.value);
+      const b = parseFloat(offsetInput.value);
+      const unit = (unitInput.value || '').trim();
+      if (!Number.isFinite(m) || !Number.isFinite(b)) {
+        calPreview.textContent = 'Invalid number';
+        return;
+      }
+      const sampleOut = (1.0 * m + b).toFixed(2);
+      calPreview.textContent = `${sampleOut}${unit ? ' ' + unit : ''}  (y = ${m}x ${b >= 0 ? '+' : ''}${b})`;
+    }
+
+    scaleInput.addEventListener('input', updateCalibrationPreview);
+    offsetInput.addEventListener('input', updateCalibrationPreview);
+    unitInput.addEventListener('input', updateCalibrationPreview);
+
+    calPreset.addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const [m, b] = e.target.value.split(',');
+      scaleInput.value = m;
+      offsetInput.value = b;
+      updateCalibrationPreview();
+    });
+
+    const calibrationSection = document.getElementById('calibration-section');
+
+    function updateCalibrationVisibility() {
+      const checked = document.querySelector('input[name="bus-interface"]:checked');
+      const bus = checked ? checked.value.toUpperCase() : 'I2C';
+
+      // Hide for DIGITAL (change to `bus !== 'ADC'` to show strictly for ADC)
+      calibrationSection.classList.toggle('hidden', bus === 'DIGITAL');
+
+      // Show ADC-only quick presets only when ADC is selected
+      calPreset.classList.toggle('hidden', bus !== 'ADC');
+      if (bus !== 'ADC') calPreset.value = '';
+    }
+
+    document.querySelectorAll('input[name="bus-interface"]').forEach(radio => {
+      radio.addEventListener('change', updateCalibrationVisibility);
+    });
+
+    
+    // --- 4. Modal Form (Add / Edit) ---
     const modal = document.getElementById('register-modal');
     const form = document.getElementById('sensor-form');
 
@@ -435,6 +538,10 @@
       document.getElementById('save-btn-text').textContent = "Save Setup";
       document.getElementById('modal-sensor-id-hidden').value = "";
       form.reset();
+      scaleInput.value = "1";
+      offsetInput.value = "0";
+      calPreset.value = "";
+      updateCalibrationPreview();
       modal.classList.remove('hidden');
       setTimeout(() => { document.getElementById('modal-identifier').focus(); }, 100);
     });
@@ -455,7 +562,9 @@
           button.dataset.name,
           button.dataset.bus,
           button.dataset.address,
-          button.dataset.unit
+          button.dataset.unit,
+          button.dataset.scale,
+          button.dataset.offset
         );
       });
     });
@@ -477,7 +586,9 @@
         name: document.getElementById('modal-name').value,
         bus_interface: document.querySelector('input[name="bus-interface"]:checked').value,
         address_pin: document.getElementById('modal-address').value,
-        measurement_unit: document.getElementById('modal-unit').value
+        measurement_unit: document.getElementById('modal-unit').value,
+        calibration_scale: parseFloat(scaleInput.value),
+        calibration_offset: parseFloat(offsetInput.value)
       };
 
       fetch(endpoint, {
@@ -504,7 +615,7 @@
         });
     });
 
-    // --- 4. Deletion Modal ---
+    // --- 5. Deletion Modal ---
     let sensorToDeleteId = null;
     const deleteModal = document.getElementById('delete-modal');
 
@@ -537,7 +648,7 @@
       deleteModal.classList.remove('hidden');
     };
 
-    window.openEditModal = function (id, identifier, name, bus, address, unit) {
+    window.openEditModal = function (id, identifier, name, bus, address, unit, scale = "1", offset = "0") {
       document.getElementById('modal-title').textContent = "Configure Transducer";
       document.getElementById('save-btn-text').textContent = "Update Setup";
 
@@ -546,6 +657,10 @@
       document.getElementById('modal-name').value = name;
       document.getElementById('modal-address').value = address;
       document.getElementById('modal-unit').value = unit;
+      scaleInput.value = scale !== undefined && scale !== "" ? scale : "1";
+      offsetInput.value = offset !== undefined && offset !== "" ? offset : "0";
+      calPreset.value = "";
+      updateCalibrationPreview();
 
       const radios = document.getElementsByName('bus-interface');
       for (let i = 0; i < radios.length; i++) {

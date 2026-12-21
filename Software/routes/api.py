@@ -1,3 +1,4 @@
+import math
 import json
 import queue
 from datetime import datetime, timedelta, timezone
@@ -35,6 +36,20 @@ def _validated_sensor_data(data):
     address_pin = str(data.get("address_pin") or "").strip()
     measurement_unit = str(data.get("measurement_unit") or "").strip()
 
+    raw_scale = data.get("calibration_scale", 1.0)
+    raw_offset = data.get("calibration_offset", 0.0)
+
+    try:
+        calibration_scale = 1.0 if raw_scale in (None, "") else float(raw_scale)
+        calibration_offset = 0.0 if raw_offset in (None, "") else float(raw_offset)
+    except (TypeError, ValueError):
+        return None, "Calibration scale and offset must be valid numbers."
+
+    if not math.isfinite(calibration_scale) or not math.isfinite(calibration_offset):
+        return None, "Calibration scale and offset must be finite numbers."
+    if calibration_scale == 0:
+        return None, "Calibration scale cannot be 0."
+
     if not identifier or len(identifier) > 20:
         return None, "Identifier is required and must be 20 characters or fewer."
     if not name or len(name) > 100:
@@ -64,6 +79,8 @@ def _validated_sensor_data(data):
         "bus_interface": bus,
         "address_pin": address_pin,
         "measurement_unit": measurement_unit,
+        "calibration_scale": calibration_scale,
+        "calibration_offset": calibration_offset,
     }, None
 
 
@@ -145,15 +162,15 @@ def get_sensor_telemetry(identifier):
     )
 
     if sensor.bus_interface == "API":
-        # Return fresh cached value from background poller if < 10s old
         if latest and (datetime.utcnow() - latest.timestamp) < timedelta(seconds=10):
             return jsonify({"value": latest.value})
 
         try:
-            val = fetch_api_sensor_value(
+            raw_val = fetch_api_sensor_value(
                 sensor.address_pin,
                 timeout=current_app.config["EXTERNAL_API_TIMEOUT"],
             )
+            val = sensor.apply_calibration(raw_val)
             db.session.add(SensorReading(sensor_id=sensor.id, value=val))
             db.session.commit()
             evaluate_automation_rules({sensor.identifier: val})
@@ -167,6 +184,7 @@ def get_sensor_telemetry(identifier):
     return jsonify({"value": latest.value if latest else "--"})
 
 
+# --- SENSORS ---
 # --- SENSORS ---
 @api_bp.route("/sensors/add", methods=["POST"])
 @login_required
@@ -201,13 +219,20 @@ def add_sensor():
         bus_interface=bus,
         address_pin=pin,
         measurement_unit=data["measurement_unit"],
+        calibration_scale=data["calibration_scale"],
+        calibration_offset=data["calibration_offset"],
         is_active=True,
     )
 
     db.session.add(new_sensor)
     db.session.commit()
 
-    log_event("CONFIG", new_sensor.identifier, f"New transducer provisioned: {new_sensor.name}", "INFO")
+    log_event(
+        "CONFIG",
+        new_sensor.identifier,
+        f"New transducer provisioned: {new_sensor.name} (scale={new_sensor.calibration_scale:g}, offset={new_sensor.calibration_offset:g})",
+        "INFO",
+    )
     publish_hardware_config()
 
     return jsonify({"status": "success", "message": "Transducer provisioned successfully."}), 200
@@ -248,13 +273,20 @@ def edit_sensor(sensor_id):
     sensor.bus_interface = bus
     sensor.address_pin = pin
     sensor.measurement_unit = data["measurement_unit"]
+    sensor.calibration_scale = data["calibration_scale"]
+    sensor.calibration_offset = data["calibration_offset"]
 
     db.session.commit()
 
-    log_event("CONFIG", sensor.identifier, "Transducer firmware/settings updated.", "INFO")
+    log_event(
+        "CONFIG",
+        sensor.identifier,
+        f"Transducer settings updated (scale={sensor.calibration_scale:g}, offset={sensor.calibration_offset:g}).",
+        "INFO",
+    )
     publish_hardware_config()
 
-    return jsonify({"status": "success", "message": "Transducer firmware updated."}), 200
+    return jsonify({"status": "success", "message": "Transducer settings updated."}), 200
 
 
 @api_bp.route('/sensors/<int:sensor_id>/delete', methods=['POST'])

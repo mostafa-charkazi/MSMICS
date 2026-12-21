@@ -1,7 +1,8 @@
-import queue
 import json
+import queue
 import threading
 import time
+from datetime import datetime
 import requests
 
 from extensions import db, mqtt
@@ -11,7 +12,6 @@ from hardware_config import (
     HARDWARE_BUSES,
     is_supported_hardware_sensor,
 )
-from datetime import datetime
 
 PRIORITY_RANK = {"CRITICAL": 0, "NORMAL": 1, "LOW": 2}
 COMPARATOR_SPECIFICITY = {
@@ -25,6 +25,7 @@ COMPARATOR_SPECIFICITY = {
 _api_poller_started = False
 _api_poller_lock = threading.Lock()
 
+# --- Node / Broker Connection Status (LWT) ---
 _status_lock = threading.Lock()
 _system_status = {
     "mqtt_connected": False,
@@ -36,34 +37,6 @@ _system_status = {
 _sse_lock = threading.Lock()
 _sse_subscribers = set()
 
-
-def subscribe_telemetry_stream():
-    q = queue.Queue(maxsize=100)
-    with _sse_lock:
-        _sse_subscribers.add(q)
-    return q
-
-
-def unsubscribe_telemetry_stream(q):
-    with _sse_lock:
-        _sse_subscribers.discard(q)
-
-
-def _broadcast_telemetry_event(readings_map, timestamp_str):
-    if not readings_map:
-        return
-    event = {"timestamp": timestamp_str, "readings": readings_map}
-    with _sse_lock:
-        subscribers = list(_sse_subscribers)
-    for q in subscribers:
-        try:
-            q.put_nowait(event)
-        except queue.Full:
-            try:
-                q.get_nowait()
-                q.put_nowait(event)
-            except queue.Empty:
-                pass
 
 def get_system_status():
     with _status_lock:
@@ -98,6 +71,36 @@ def _update_esp32_status(is_online, log_transition=True):
                 finally:
                     db.session.remove()
 
+
+def subscribe_telemetry_stream():
+    q = queue.Queue(maxsize=100)
+    with _sse_lock:
+        _sse_subscribers.add(q)
+    return q
+
+
+def unsubscribe_telemetry_stream(q):
+    with _sse_lock:
+        _sse_subscribers.discard(q)
+
+
+def _broadcast_telemetry_event(readings_map, timestamp_str):
+    if not readings_map:
+        return
+    event = {"timestamp": timestamp_str, "readings": readings_map}
+    with _sse_lock:
+        subscribers = list(_sse_subscribers)
+    for q in subscribers:
+        try:
+            q.put_nowait(event)
+        except queue.Full:
+            try:
+                q.get_nowait()
+                q.put_nowait(event)
+            except queue.Empty:
+                pass
+
+
 @mqtt.on_connect()
 def handle_connect(client, userdata, flags, rc):
     if rc == 0:
@@ -130,6 +133,7 @@ def handle_node_status(client, userdata, message):
     elif state == "offline":
         _update_esp32_status(False)
 
+
 def publish_hardware_config():
     """
     Queries the database for physical sensors and actuators,
@@ -147,13 +151,15 @@ def publish_hardware_config():
             .order_by(Sensor.id)
             .all()
         )
-        actuators = Actuator.query.all()
+        actuators = Actuator.query.order_by(Actuator.id).all()
 
         config_payload = {"sensors": [], "actuators": []}
 
         for s in hardware_sensors:
             if not is_supported_hardware_sensor(s.bus_interface, s.address_pin):
-                print(f"⚠️ Skipping unsupported hardware sensor configuration: {s.identifier}")
+                print(
+                    f"⚠️ Skipping unsupported hardware sensor configuration: {s.identifier}"
+                )
                 continue
             if len(config_payload["sensors"]) >= MAX_HARDWARE_SENSORS:
                 print(f"⚠️ ESP32 sensor limit reached; skipping {s.identifier}.")
@@ -169,7 +175,11 @@ def publish_hardware_config():
                     "id": a.identifier,
                     "type": a.channel_type,
                     "state": 1 if a.current_state else 0,
-                    "duty": duty if a.channel_type == "MOSFET" else (100 if a.current_state else 0),
+                    "duty": (
+                        duty
+                        if a.channel_type == "MOSFET"
+                        else (100 if a.current_state else 0)
+                    ),
                 }
             )
 
@@ -181,7 +191,11 @@ def publish_hardware_config():
             command = {
                 "id": actuator.identifier,
                 "state": 1 if actuator.current_state else 0,
-                "duty": duty if actuator.channel_type == "MOSFET" else (100 if actuator.current_state else 0),
+                "duty": (
+                    duty
+                    if actuator.channel_type == "MOSFET"
+                    else (100 if actuator.current_state else 0)
+                ),
             }
             mqtt.publish("voltpulse/actuators/cmd", json.dumps(command))
 
@@ -201,7 +215,6 @@ def evaluate_automation_rules(readings_map):
     active_rules = AutomationRule.query.filter_by(is_active=True).all()
     matched_by_actuator = {}
 
-    # 1. Collect all matching rules per actuator
     for rule in active_rules:
         if not rule.sensor or not rule.actuator:
             continue
@@ -239,7 +252,6 @@ def evaluate_automation_rules(readings_map):
                 (rule, current_val, comp)
             )
 
-    # 2. Pick the single winning rule for each matched actuator
     state_changed = False
 
     for actuator_id, matches in matched_by_actuator.items():
@@ -254,7 +266,6 @@ def evaluate_automation_rules(readings_map):
 
         sensor_ids = {r.source_sensor_id for r, _, _ in top_matches}
         if len(sensor_ids) == 1:
-            # Same sensor & same priority -> closest threshold wins
             winning_rule, winning_val, _ = min(
                 top_matches,
                 key=lambda m: (
@@ -264,7 +275,6 @@ def evaluate_automation_rules(readings_map):
                 ),
             )
         else:
-            # Different sensors & same priority -> lowest rule ID wins
             winning_rule, winning_val, _ = min(top_matches, key=lambda m: m[0].id)
 
         actuator = winning_rule.actuator
@@ -323,7 +333,7 @@ def evaluate_automation_rules(readings_map):
     if state_changed:
         publish_hardware_config()
 
-        
+
 def fetch_api_sensor_value(url, timeout=3):
     """Fetches a numeric reading from an external HTTP/HTTPS API endpoint."""
     response = requests.get(url, timeout=timeout)
@@ -336,7 +346,7 @@ def fetch_api_sensor_value(url, timeout=3):
 
 
 def poll_api_sensors_once(app):
-    """Polls all active API sensors, logs readings, broadcasts to SSE, and evaluates automation rules."""
+    """Polls all active API sensors, applies calibration, logs readings, broadcasts to SSE, and evaluates rules."""
     with app.app_context():
         try:
             api_sensors = Sensor.query.filter_by(
@@ -350,9 +360,14 @@ def poll_api_sensors_once(app):
 
             for sensor in api_sensors:
                 try:
-                    val = fetch_api_sensor_value(sensor.address_pin, timeout=timeout)
-                    db.session.add(SensorReading(sensor_id=sensor.id, value=val))
-                    readings_map[sensor.identifier] = val
+                    raw_val = fetch_api_sensor_value(
+                        sensor.address_pin, timeout=timeout
+                    )
+                    calibrated_val = sensor.apply_calibration(raw_val)
+                    db.session.add(
+                        SensorReading(sensor_id=sensor.id, value=calibrated_val)
+                    )
+                    readings_map[sensor.identifier] = calibrated_val
                 except Exception as exc:
                     app.logger.warning(
                         "API sensor poll failed for %s: %s", sensor.identifier, exc
@@ -390,8 +405,8 @@ def start_api_sensor_poller(app, interval_seconds=5):
 @mqtt.on_topic("voltpulse/telemetry")
 def handle_telemetry(client, userdata, message):
     """
-    Intercepts live telemetry from the ESP32, logs readings to the database,
-    broadcasts to SSE subscribers, and processes active automation rules.
+    Intercepts live telemetry from the ESP32, applies per-sensor calibration,
+    logs readings to the database, broadcasts to SSE, and evaluates automation rules.
     """
     payload = message.payload.decode("utf-8")
     print(f"\n📥 MQTT RECV [{message.topic}]: {payload}")
@@ -420,11 +435,11 @@ def handle_telemetry(client, userdata, message):
                 ).first()
                 if sensor:
                     try:
-                        numeric_val = float(value)
+                        calibrated_val = sensor.apply_calibration(value)
                         db.session.add(
-                            SensorReading(sensor_id=sensor.id, value=numeric_val)
+                            SensorReading(sensor_id=sensor.id, value=calibrated_val)
                         )
-                        readings_map[identifier] = numeric_val
+                        readings_map[identifier] = calibrated_val
                     except Exception as e:
                         print(f"❌ DB Error for {identifier}: {e}")
 
@@ -432,59 +447,10 @@ def handle_telemetry(client, userdata, message):
 
             if readings_map:
                 print(
-                    f"💾 Committed {len(readings_map)} sensor readings to the database."
+                    f"💾 Committed {len(readings_map)} calibrated sensor readings to the database."
                 )
                 ts_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
                 _broadcast_telemetry_event(readings_map, ts_str)
-                evaluate_automation_rules(readings_map)
-        except Exception as exc:
-            db.session.rollback()
-            print(f"❌ Telemetry processing failed: {exc}")
-        finally:
-            db.session.remove()
-    """
-    Intercepts live telemetry from the ESP32, logs readings to the database,
-    and processes active automation rules.
-    """
-    payload = message.payload.decode("utf-8")
-    print(f"\n📥 MQTT RECV [{message.topic}]: {payload}")
-
-    if not hasattr(mqtt, "app") or mqtt.app is None:
-        print("❌ ERROR: App context missing from MQTT.")
-        return
-
-    with mqtt.app.app_context():
-        try:
-            data = json.loads(payload)
-        except json.JSONDecodeError:
-            print("❌ ERROR: Incoming telemetry is not valid JSON.")
-            return
-
-        try:
-            readings_map = {}
-            for identifier, value in data.items():
-                if value is None or value == "--":
-                    continue
-
-                sensor = Sensor.query.filter_by(
-                    identifier=identifier, is_active=True
-                ).first()
-                if sensor:
-                    try:
-                        numeric_val = float(value)
-                        db.session.add(
-                            SensorReading(sensor_id=sensor.id, value=numeric_val)
-                        )
-                        readings_map[identifier] = numeric_val
-                    except Exception as e:
-                        print(f"❌ DB Error for {identifier}: {e}")
-
-            db.session.commit()
-
-            if readings_map:
-                print(
-                    f"💾 Committed {len(readings_map)} sensor readings to the database."
-                )
                 evaluate_automation_rules(readings_map)
         except Exception as exc:
             db.session.rollback()

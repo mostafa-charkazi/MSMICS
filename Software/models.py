@@ -15,11 +15,18 @@ class Sensor(db.Model):
     __tablename__ = 'sensors'
     id = db.Column(db.Integer, primary_key=True)
     identifier = db.Column(db.String(20), unique=True, nullable=False) # e.g., "SNS-01"
-    name = db.Column(db.String(100), nullable=False)                   # e.g., "PT100 / BMP280"
-    bus_interface = db.Column(db.String(10), nullable=False)           # "I2C", "ADC", "SPI"
-    address_pin = db.Column(db.Text, nullable=False)                    # Hardware channel or API endpoint URL
-    measurement_unit = db.Column(db.String(10))                        # "°C", "LUX", "%RH"
+    name = db.Column(db.String(100), nullable=False)                   # e.g., "System Voltage"
+    bus_interface = db.Column(db.String(10), nullable=False)           # "I2C", "ADC", "DIGITAL", "API"
+    address_pin = db.Column(db.Text, nullable=False)                   # Hardware channel or API endpoint URL
+    measurement_unit = db.Column(db.String(10))                        # "°C", "LUX", "%RH", "VDC"
+    calibration_scale = db.Column(db.Float, default=1.0, server_default='1.0', nullable=False)
+    calibration_offset = db.Column(db.Float, default=0.0, server_default='0.0', nullable=False)
     is_active = db.Column(db.Boolean, default=True)
+
+    def apply_calibration(self, raw_value):
+        scale = 1.0 if self.calibration_scale is None else float(self.calibration_scale)
+        offset = 0.0 if self.calibration_offset is None else float(self.calibration_offset)
+        return round(float(raw_value) * scale + offset, 4)
 
 class Actuator(db.Model):
     __tablename__ = 'actuators'
