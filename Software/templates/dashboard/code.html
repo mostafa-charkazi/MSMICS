@@ -70,7 +70,6 @@
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-space-md mb-space-xl" id="sensor-grid">
 
     {% for sensor in sensors %}
-    <!-- Dynamic Theming based on Unit -->
     {% set u = sensor.measurement_unit %}
     {% if u == '°C' %}
     {% set color = 'tertiary' %} {% set icon = 'thermostat' %}
@@ -112,7 +111,7 @@
         </div>
       </div>
 
-      <!-- Telemetry Screen (Inset) -->
+      <!-- Telemetry Screen (Inset with Real Live Sparkline) -->
       <div
         class="flex flex-col z-10 bg-surface-container px-space-sm py-space-sm rounded-lg border border-surface-container-highest shadow-inner mb-space-md relative overflow-hidden">
         <div class="flex items-baseline justify-between mb-1">
@@ -122,22 +121,16 @@
               data-identifier="{{ sensor.identifier }}" id="val-{{ sensor.identifier }}">--</span>
             <span class="font-label-caps text-[10px] text-{{ color }}">{{ sensor.measurement_unit }}</span>
           </div>
-          <span class="font-label-caps text-[8px] text-outline uppercase last-read-indicator"
-            id="indicator-{{ sensor.identifier }}">LIVE</span>
+          <span class="font-label-caps text-[8px] text-outline uppercase last-read-indicator transition-opacity duration-200"
+            id="indicator-{{ sensor.identifier }}">SSE</span>
         </div>
 
-        <!-- Pseudo Waveform Trace -->
-        <div class="w-full h-5 mt-1 text-{{ color }}/50">
-          <svg class="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 24">
-            {% if loop.index % 2 == 0 %}
-            <path d="M0,20 L20,18 L40,22 L60,14 L80,16 L100,10" fill="none" stroke="currentColor" stroke-width="1.5">
-            </path>
-            <circle class="fill-{{ color }}" cx="100" cy="10" r="2.5"></circle>
-            {% else %}
-            <path d="M0,14 L15,10 L30,16 L50,8 L75,12 L100,6" fill="none" stroke="currentColor" stroke-width="1.5">
-            </path>
-            <circle class="fill-{{ color }}" cx="100" cy="6" r="2.5"></circle>
-            {% endif %}
+        <!-- Live Data Sparkline -->
+        <div class="w-full h-7 mt-1 text-{{ color }}">
+          <svg class="w-full h-full overflow-visible" id="spark-{{ sensor.identifier }}" preserveAspectRatio="none" viewBox="0 0 100 24">
+            <path class="sparkline-area" d="" fill="currentColor" fill-opacity="0.14"></path>
+            <path class="sparkline-line" d="M0,12 L100,12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.35"></path>
+            <circle class="sparkline-dot fill-{{ color }}" cx="100" cy="12" r="2.2" visibility="hidden"></circle>
           </svg>
         </div>
       </div>
@@ -167,7 +160,6 @@
   <!-- Hardware Controls: Combined Relays & MOSFETs Box -->
   <div
     class="col-span-full w-full flex flex-col bg-surface-container-lowest p-space-lg rounded-xl shadow-xl border border-primary/20 relative overflow-hidden mb-space-xl">
-    <!-- Top accent line -->
     <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-primary to-transparent opacity-50">
     </div>
 
@@ -240,33 +232,136 @@
     setInterval(updateClock, 100);
     updateClock();
 
-    // --- 2. Dynamic API Parameterized Polling Logic ---
-    const fetchAllTelemetry = () => {
-      const sensorElements = document.querySelectorAll('.live-sensor-value');
+    // --- 2. Live SSE Telemetry + Real Rolling Sparklines ---
+    const SPARKLINE_MAX_POINTS = 24;
+    const sparklineBuffers = {};
+    let telemetryEventSource = null;
 
-      sensorElements.forEach(element => {
-        const identifier = element.getAttribute('data-identifier');
+    function formatSensorValue(val) {
+      if (val === "--" || val === null || val === undefined || Number.isNaN(Number(val))) {
+        return "--";
+      }
+      const num = Number(val);
+      return Number.isInteger(num) ? String(num) : num.toFixed(2);
+    }
 
-        fetch(`/api/telemetry/${identifier}`)
-          .then(res => res.json())
-          .then(data => {
-            if (data.value === "--") {
-              element.textContent = "--";
-            } else {
-              element.textContent = Number.isInteger(data.value) ? data.value : Number(data.value).toFixed(2);
-            }
+    function renderSparkline(identifier, values) {
+      const svg = document.getElementById(`spark-${identifier}`);
+      if (!svg) return;
 
-            const indicator = document.getElementById(`indicator-${identifier}`);
-            if (indicator) {
-              indicator.style.opacity = '0.3';
-              setTimeout(() => indicator.style.opacity = '1', 400);
-            }
-          })
-          .catch(err => console.error(`Sync failed for ${identifier}:`, err));
+      const linePath = svg.querySelector('.sparkline-line');
+      const areaPath = svg.querySelector('.sparkline-area');
+      const dot = svg.querySelector('.sparkline-dot');
+
+      if (!values || values.length === 0) {
+        linePath.setAttribute('d', 'M0,12 L100,12');
+        linePath.setAttribute('stroke-opacity', '0.25');
+        areaPath.setAttribute('d', '');
+        dot.setAttribute('visibility', 'hidden');
+        return;
+      }
+
+      linePath.setAttribute('stroke-opacity', '0.85');
+
+      if (values.length === 1) {
+        linePath.setAttribute('d', 'M0,12 L100,12');
+        areaPath.setAttribute('d', 'M0,12 L100,12 L100,24 L0,24 Z');
+        dot.setAttribute('cx', '100');
+        dot.setAttribute('cy', '12');
+        dot.setAttribute('visibility', 'visible');
+        return;
+      }
+
+      const minVal = Math.min(...values);
+      const maxVal = Math.max(...values);
+      const span = maxVal - minVal;
+
+      const points = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * 100;
+        const y = span === 0 ? 12 : 21 - ((v - minVal) / span) * 18;
+        return [x.toFixed(2), y.toFixed(2)];
       });
-    };
 
-    // --- 3. Fetch & Render Actuators from Database (with PWM support) ---
+      const d = points.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ');
+      const lastPoint = points[points.length - 1];
+
+      linePath.setAttribute('d', d);
+      areaPath.setAttribute('d', `${d} L100,24 L0,24 Z`);
+      dot.setAttribute('cx', lastPoint[0]);
+      dot.setAttribute('cy', lastPoint[1]);
+      dot.setAttribute('visibility', 'visible');
+    }
+
+    function flashIndicator(identifier) {
+      const indicator = document.getElementById(`indicator-${identifier}`);
+      if (!indicator) return;
+      indicator.textContent = 'LIVE';
+      indicator.style.opacity = '0.35';
+      setTimeout(() => { indicator.style.opacity = '1'; }, 250);
+    }
+
+    function seedRecentTelemetry() {
+      return fetch(`/api/telemetry/recent?limit=${SPARKLINE_MAX_POINTS}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.status !== 'success' || !data.sensors) return;
+
+          Object.entries(data.sensors).forEach(([identifier, info]) => {
+            const valEl = document.getElementById(`val-${identifier}`);
+            if (valEl) valEl.textContent = formatSensorValue(info.latest);
+
+            const cleanVals = (info.values || [])
+              .map(Number)
+              .filter(n => Number.isFinite(n))
+              .slice(-SPARKLINE_MAX_POINTS);
+
+            sparklineBuffers[identifier] = cleanVals;
+            renderSparkline(identifier, cleanVals);
+          });
+        })
+        .catch(err => console.error('Initial telemetry seed failed:', err));
+    }
+
+    function startTelemetryStream() {
+      const ids = Array.from(document.querySelectorAll('.live-sensor-value'))
+        .map(el => el.getAttribute('data-identifier'))
+        .filter(Boolean);
+
+      if (!ids.length) return;
+      if (telemetryEventSource) telemetryEventSource.close();
+
+      telemetryEventSource = new EventSource(
+        `/api/stream/telemetry?sensors=${encodeURIComponent(ids.join(','))}`
+      );
+
+      telemetryEventSource.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          const readings = msg.readings || {};
+
+          Object.entries(readings).forEach(([identifier, rawVal]) => {
+            const num = Number(rawVal);
+            if (!Number.isFinite(num)) return;
+
+            const valEl = document.getElementById(`val-${identifier}`);
+            if (valEl) valEl.textContent = formatSensorValue(num);
+
+            if (!sparklineBuffers[identifier]) sparklineBuffers[identifier] = [];
+            sparklineBuffers[identifier].push(num);
+            if (sparklineBuffers[identifier].length > SPARKLINE_MAX_POINTS) {
+              sparklineBuffers[identifier].shift();
+            }
+
+            renderSparkline(identifier, sparklineBuffers[identifier]);
+            flashIndicator(identifier);
+          });
+        } catch (err) {
+          console.error('Dashboard SSE parse error:', err);
+        }
+      };
+    }
+
+    // --- 3. Fetch & Render Actuators from Database (with 200Hz PWM support) ---
     let isDraggingPwm = false;
     const pendingActuatorToggles = new Set();
 
@@ -445,11 +540,9 @@
       });
     };
 
-    // Initialize & Poll
-    fetchAllTelemetry();
+    // Initialize Everything
+    seedRecentTelemetry().then(startTelemetryStream);
     fetchActuators();
-
-    setInterval(fetchAllTelemetry, 4000);
     setInterval(fetchActuators, 3000);
 
     // Force Sync Button
@@ -458,9 +551,13 @@
       btn.classList.add("scale-95", "brightness-150");
       setTimeout(() => btn.classList.remove("scale-95", "brightness-150"), 200);
 
-      fetchAllTelemetry();
+      seedRecentTelemetry();
       fetchActuators();
       showToast("System telemetry synchronized.", "success");
+    });
+
+    window.addEventListener('beforeunload', () => {
+      if (telemetryEventSource) telemetryEventSource.close();
     });
 
   });

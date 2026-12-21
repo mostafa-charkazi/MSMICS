@@ -96,6 +96,37 @@ def _find_hardware_pin_conflict(bus, pin, exclude_sensor_id=None):
 
     return query.filter_by(bus_interface=bus, address_pin=pin).first()
 
+
+@api_bp.route("/telemetry/recent")
+@login_required
+def get_recent_telemetry():
+    """Returns the latest value and recent sparkline history for all active sensors in one call."""
+    try:
+        limit = int(request.args.get("limit", 24))
+        limit = max(1, min(limit, 100))
+    except ValueError:
+        limit = 24
+
+    sensors = Sensor.query.filter_by(is_active=True).order_by(Sensor.id).all()
+    payload = {}
+
+    for sensor in sensors:
+        readings = (
+            SensorReading.query.filter_by(sensor_id=sensor.id)
+            .order_by(SensorReading.timestamp.desc())
+            .limit(limit)
+            .all()
+        )
+        readings.reverse()
+        values = [r.value for r in readings]
+        payload[sensor.identifier] = {
+            "latest": values[-1] if values else "--",
+            "values": values,
+        }
+
+    return jsonify({"status": "success", "sensors": payload}), 200
+
+
 @api_bp.route("/status")
 @login_required
 def system_status():
