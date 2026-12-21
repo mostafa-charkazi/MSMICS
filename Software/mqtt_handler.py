@@ -13,6 +13,14 @@ from hardware_config import (
 from datetime import datetime
 
 PRIORITY_RANK = {"CRITICAL": 0, "NORMAL": 1, "LOW": 2}
+COMPARATOR_SPECIFICITY = {
+    "==": 0, "eq": 0,
+    ">=": 1, "gte": 1,
+    "<=": 1, "lte": 1,
+    ">":  2, "gt":  2,
+    "<":  2, "lt":  2,
+}
+
 _api_poller_started = False
 _api_poller_lock = threading.Lock()
 
@@ -148,19 +156,19 @@ def publish_hardware_config():
 def evaluate_automation_rules(readings_map):
     """
     Evaluates all active automation rules against a dict of {sensor_identifier: float_value}.
+    Resolves conflicts per actuator by:
+      1. Highest priority (CRITICAL > NORMAL > LOW)
+      2. Tightest/closest threshold when tied on the same sensor
+      3. Lowest rule ID as final tie-breaker
     Must be called inside a Flask app context.
     """
     if not readings_map:
         return
 
     active_rules = AutomationRule.query.filter_by(is_active=True).all()
-    active_rules.sort(
-        key=lambda r: (PRIORITY_RANK.get(str(r.priority).upper(), 1), r.id)
-    )
+    matched_by_actuator = {}
 
-    handled_actuators = set()
-    state_changed = False
-
+    # 1. Collect all matching rules per actuator
     for rule in active_rules:
         if not rule.sensor or not rule.actuator:
             continue
@@ -193,18 +201,54 @@ def evaluate_automation_rules(readings_map):
             f"🔍 Rule '{rule.rule_name}': {sensor_id_str} is {current_val} {comp} {rule.threshold_value} -> Met: {condition_met}"
         )
 
-        if not condition_met:
-            continue
+        if condition_met:
+            matched_by_actuator.setdefault(rule.actuator.id, []).append(
+                (rule, current_val, comp)
+            )
 
-        actuator = rule.actuator
-        if actuator.id in handled_actuators:
-            continue
-        handled_actuators.add(actuator.id)
+    # 2. Pick the single winning rule for each matched actuator
+    state_changed = False
 
-        target_state_bool = str(rule.target_command).upper() in ("ON", "1", "ENGAGE", "TRUE")
+    for actuator_id, matches in matched_by_actuator.items():
+        best_rank = min(
+            PRIORITY_RANK.get(str(r.priority).upper(), 1) for r, _, _ in matches
+        )
+        top_matches = [
+            m
+            for m in matches
+            if PRIORITY_RANK.get(str(m[0].priority).upper(), 1) == best_rank
+        ]
+
+        sensor_ids = {r.source_sensor_id for r, _, _ in top_matches}
+        if len(sensor_ids) == 1:
+            # Same sensor & same priority -> closest threshold wins
+            winning_rule, winning_val, _ = min(
+                top_matches,
+                key=lambda m: (
+                    abs(m[1] - m[0].threshold_value),
+                    COMPARATOR_SPECIFICITY.get(m[2], 3),
+                    m[0].id,
+                ),
+            )
+        else:
+            # Different sensors & same priority -> lowest rule ID wins
+            winning_rule, winning_val, _ = min(top_matches, key=lambda m: m[0].id)
+
+        actuator = winning_rule.actuator
+        target_state_bool = str(winning_rule.target_command).upper() in (
+            "ON",
+            "1",
+            "ENGAGE",
+            "TRUE",
+        )
+
         desired_duty = actuator.pwm_duty if actuator.pwm_duty is not None else 100
-        if actuator.channel_type == "MOSFET" and target_state_bool and rule.target_pwm is not None:
-            desired_duty = max(0, min(100, int(rule.target_pwm)))
+        if (
+            actuator.channel_type == "MOSFET"
+            and target_state_bool
+            and winning_rule.target_pwm is not None
+        ):
+            desired_duty = max(0, min(100, int(winning_rule.target_pwm)))
             if desired_duty == 0:
                 target_state_bool = False
 
@@ -215,7 +259,9 @@ def evaluate_automation_rules(readings_map):
         )
 
         if needs_update:
-            print(f"⚡ Executing State Change for {actuator.identifier}!")
+            print(
+                f"⚡ Executing Winner '{winning_rule.rule_name}' on {actuator.identifier}!"
+            )
             actuator.current_state = target_state_bool
             if actuator.channel_type == "MOSFET" and target_state_bool:
                 actuator.pwm_duty = desired_duty
@@ -228,16 +274,23 @@ def evaluate_automation_rules(readings_map):
             )
             log_event(
                 category="AUTOMATION",
-                source=rule.rule_name,
-                message=f"Triggered {actuator.identifier} ({state_str}). Condition met: {current_val} {rule.comparator} {rule.threshold_value}.",
+                source=winning_rule.rule_name,
+                message=(
+                    f"Triggered {actuator.identifier} ({state_str}). "
+                    f"Condition met: {winning_val} {winning_rule.comparator} {winning_rule.threshold_value}."
+                ),
                 severity="SUCCESS",
             )
             state_changed = True
+        else:
+            print(
+                f"⏸️ Skipped: {actuator.identifier} is already at target state ({winning_rule.rule_name})."
+            )
 
     if state_changed:
         publish_hardware_config()
 
-
+        
 def fetch_api_sensor_value(url, timeout=3):
     """Fetches a numeric reading from an external HTTP/HTTPS API endpoint."""
     response = requests.get(url, timeout=timeout)
