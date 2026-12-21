@@ -1,3 +1,4 @@
+import queue
 import json
 import threading
 import time
@@ -31,6 +32,38 @@ _system_status = {
     "last_seen": None,
 }
 
+# --- SSE Live Telemetry Fan-Out ---
+_sse_lock = threading.Lock()
+_sse_subscribers = set()
+
+
+def subscribe_telemetry_stream():
+    q = queue.Queue(maxsize=100)
+    with _sse_lock:
+        _sse_subscribers.add(q)
+    return q
+
+
+def unsubscribe_telemetry_stream(q):
+    with _sse_lock:
+        _sse_subscribers.discard(q)
+
+
+def _broadcast_telemetry_event(readings_map, timestamp_str):
+    if not readings_map:
+        return
+    event = {"timestamp": timestamp_str, "readings": readings_map}
+    with _sse_lock:
+        subscribers = list(_sse_subscribers)
+    for q in subscribers:
+        try:
+            q.put_nowait(event)
+        except queue.Full:
+            try:
+                q.get_nowait()
+                q.put_nowait(event)
+            except queue.Empty:
+                pass
 
 def get_system_status():
     with _status_lock:
@@ -303,7 +336,7 @@ def fetch_api_sensor_value(url, timeout=3):
 
 
 def poll_api_sensors_once(app):
-    """Polls all active API sensors, logs readings, and evaluates automation rules."""
+    """Polls all active API sensors, logs readings, broadcasts to SSE, and evaluates automation rules."""
     with app.app_context():
         try:
             api_sensors = Sensor.query.filter_by(
@@ -327,6 +360,8 @@ def poll_api_sensors_once(app):
 
             if readings_map:
                 db.session.commit()
+                ts_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+                _broadcast_telemetry_event(readings_map, ts_str)
                 evaluate_automation_rules(readings_map)
         except Exception as exc:
             db.session.rollback()
@@ -354,6 +389,59 @@ def start_api_sensor_poller(app, interval_seconds=5):
 
 @mqtt.on_topic("voltpulse/telemetry")
 def handle_telemetry(client, userdata, message):
+    """
+    Intercepts live telemetry from the ESP32, logs readings to the database,
+    broadcasts to SSE subscribers, and processes active automation rules.
+    """
+    payload = message.payload.decode("utf-8")
+    print(f"\n📥 MQTT RECV [{message.topic}]: {payload}")
+
+    if not hasattr(mqtt, "app") or mqtt.app is None:
+        print("❌ ERROR: App context missing from MQTT.")
+        return
+
+    with mqtt.app.app_context():
+        try:
+            data = json.loads(payload)
+        except json.JSONDecodeError:
+            print("❌ ERROR: Incoming telemetry is not valid JSON.")
+            return
+
+        _update_esp32_status(True)
+
+        try:
+            readings_map = {}
+            for identifier, value in data.items():
+                if value is None or value == "--":
+                    continue
+
+                sensor = Sensor.query.filter_by(
+                    identifier=identifier, is_active=True
+                ).first()
+                if sensor:
+                    try:
+                        numeric_val = float(value)
+                        db.session.add(
+                            SensorReading(sensor_id=sensor.id, value=numeric_val)
+                        )
+                        readings_map[identifier] = numeric_val
+                    except Exception as e:
+                        print(f"❌ DB Error for {identifier}: {e}")
+
+            db.session.commit()
+
+            if readings_map:
+                print(
+                    f"💾 Committed {len(readings_map)} sensor readings to the database."
+                )
+                ts_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+                _broadcast_telemetry_event(readings_map, ts_str)
+                evaluate_automation_rules(readings_map)
+        except Exception as exc:
+            db.session.rollback()
+            print(f"❌ Telemetry processing failed: {exc}")
+        finally:
+            db.session.remove()
     """
     Intercepts live telemetry from the ESP32, logs readings to the database,
     and processes active automation rules.

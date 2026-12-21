@@ -1,7 +1,9 @@
-from datetime import datetime, timedelta
+import json
+import queue
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from flask import Blueprint, jsonify, current_app, request
+from flask import Blueprint, Response, jsonify, current_app, request, stream_with_context
 from flask_login import login_required
 import requests
 
@@ -9,6 +11,9 @@ from mqtt_handler import (
     publish_hardware_config,
     fetch_api_sensor_value,
     evaluate_automation_rules,
+    get_system_status,
+    subscribe_telemetry_stream,
+    unsubscribe_telemetry_stream,
 )
 from models import db, Sensor, SensorReading, Actuator, AutomationRule, ActivityLog, log_event
 from hardware_config import (
@@ -16,13 +21,6 @@ from hardware_config import (
     HARDWARE_BUSES,
     GPIO_BUSES,
     is_supported_hardware_sensor,
-)
-
-from mqtt_handler import (
-    publish_hardware_config,
-    fetch_api_sensor_value,
-    evaluate_automation_rules,
-    get_system_status,
 )
 
 api_bp = Blueprint("api", __name__)
@@ -520,9 +518,130 @@ def clear_logs():
         return jsonify({"status": "error", "message": "Failed to clear audit buffer."}), 500
 
 
+
+def _parse_utc_naive(iso_str):
+    dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
 @api_bp.route("/history/<identifier>")
 @login_required
 def get_sensor_history(identifier):
+    """
+    Time-Series API for Sensor History.
+    Query parameters:
+    - limit: int (1..2000, default 100)
+    - start: ISO 8601 UTC timestamp
+    - end: ISO 8601 UTC timestamp
+    """
+    sensor = Sensor.query.filter_by(identifier=identifier, is_active=True).first_or_404()
+    query = SensorReading.query.filter_by(sensor_id=sensor.id)
+
+    start_time_str = request.args.get("start")
+    end_time_str = request.args.get("end")
+
+    if start_time_str:
+        try:
+            start_time = _parse_utc_naive(start_time_str)
+            query = query.filter(SensorReading.timestamp >= start_time)
+        except ValueError:
+            return jsonify({"status": "error", "message": "Invalid 'start' timestamp format. Use ISO 8601."}), 400
+
+    if end_time_str:
+        try:
+            end_time = _parse_utc_naive(end_time_str)
+            query = query.filter(SensorReading.timestamp <= end_time)
+        except ValueError:
+            return jsonify({"status": "error", "message": "Invalid 'end' timestamp format. Use ISO 8601."}), 400
+
+    try:
+        samples = int(request.args.get("limit", 100))
+        samples = max(1, min(samples, 2000))
+    except ValueError:
+        samples = 100
+
+    if start_time_str or end_time_str:
+        readings = query.order_by(SensorReading.timestamp.asc()).limit(samples).all()
+    else:
+        readings = query.order_by(SensorReading.timestamp.desc()).limit(samples).all()
+        readings.reverse()
+
+    timestamps = [r.timestamp.strftime("%Y-%m-%d %H:%M:%S") for r in readings]
+    values = [r.value for r in readings]
+
+    # Active automation rules targeting this sensor for chart threshold overlays
+    rules = (
+        AutomationRule.query.filter_by(source_sensor_id=sensor.id, is_active=True)
+        .order_by(AutomationRule.id)
+        .all()
+    )
+    rules_payload = [
+        {
+            "id": r.id,
+            "rule_name": r.rule_name,
+            "comparator": r.comparator,
+            "threshold_value": r.threshold_value,
+            "priority": r.priority,
+            "actuator_name": r.actuator.name if r.actuator else "",
+            "target_command": r.target_command,
+            "target_pwm": r.target_pwm,
+        }
+        for r in rules
+    ]
+
+    return jsonify(
+        {
+            "status": "success",
+            "identifier": sensor.identifier,
+            "sensor_name": sensor.name,
+            "unit": sensor.measurement_unit,
+            "samples_returned": len(values),
+            "timestamps": timestamps,
+            "values": values,
+            "rules": rules_payload,
+        }
+    ), 200
+
+
+@api_bp.route("/stream/telemetry")
+@login_required
+def stream_telemetry():
+    """Server-Sent Events (SSE) live stream of incoming sensor readings."""
+    sensors_param = request.args.get("sensors", "").strip()
+    allowed_ids = {s.strip() for s in sensors_param.split(",") if s.strip()} if sensors_param else None
+
+    def event_stream():
+        q = subscribe_telemetry_stream()
+        try:
+            yield 'event: connected\ndata: {"status":"ok"}\n\n'
+            while True:
+                try:
+                    event = q.get(timeout=15)
+                    readings = event["readings"]
+                    if allowed_ids is not None:
+                        readings = {k: v for k, v in readings.items() if k in allowed_ids}
+                    if not readings:
+                        continue
+                    payload = json.dumps({"timestamp": event["timestamp"], "readings": readings})
+                    yield f"data: {payload}\n\n"
+                except queue.Empty:
+                    yield ": keepalive\n\n"
+        except GeneratorExit:
+            pass
+        finally:
+            unsubscribe_telemetry_stream(q)
+
+    return Response(
+        stream_with_context(event_stream()),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
     """
     Professional Time-Series API for Sensor History.
     Supports dynamic filtering via query parameters:

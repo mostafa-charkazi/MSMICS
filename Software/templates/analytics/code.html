@@ -5,30 +5,102 @@
 <div class="relative w-full pb-space-xl overflow-hidden">
   <!-- Ambient Decor -->
   <div class="absolute -top-32 left-1/4 w-[600px] h-[600px] rounded-full bg-primary/5 blur-[120px] pointer-events-none"></div>
-  
-  <div class="w-full flex flex-col gap-space-lg relative z-10">
-    
-    <!-- Header -->
-    <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md pt-space-md pb-space-sm border-b border-surface-container-high">
+
+  <div class="w-full flex flex-col gap-space-md relative z-10">
+
+    <!-- Header + Live Stream & Export Actions -->
+    <div class="flex flex-col xl:flex-row xl:items-end justify-between gap-space-md pt-space-md pb-space-sm border-b border-surface-container-high">
       <div class="flex flex-col gap-space-xs">
         <div class="flex items-center gap-space-xs mb-1">
-          <span class="font-label-caps text-label-caps text-primary tracking-[0.2em] uppercase">Historical Telemetry // Plotter</span>
-          <span class="h-1.5 w-1.5 rounded-full bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]"></span>
+          <span class="font-label-caps text-label-caps text-primary tracking-[0.2em] uppercase">Historical & Live Telemetry // Plotter</span>
+          <span id="stream-header-dot" class="h-1.5 w-1.5 rounded-full bg-outline"></span>
         </div>
         <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-bold">Analytics & Trends</h1>
         <p class="font-body-md text-body-md text-on-surface-variant max-w-2xl mt-1">
-          Interactive time-series visualization. Scroll to zoom, click and drag to select timeframes.
+          Real-time SSE streaming, dual-sensor comparison, moving average smoothing, and automation threshold inspection.
         </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-space-sm">
+        <!-- SSE Live Stream Toggle -->
+        <button id="liveStreamBtn" onclick="toggleLiveStream()"
+          class="flex items-center gap-2 px-space-md py-2.5 rounded-lg border border-surface-container-highest bg-surface-container hover:border-tertiary/50 text-on-surface font-headline-sm text-headline-sm font-bold transition-all cursor-pointer shadow-sm">
+          <span id="liveStreamDot" class="w-2.5 h-2.5 rounded-full bg-outline"></span>
+          <span id="liveStreamLabel">LIVE STREAM: OFF</span>
+        </button>
+
+        <!-- Export CSV -->
+        <button onclick="exportChartCsv()"
+          class="flex items-center gap-1.5 px-space-md py-2.5 rounded-lg border border-surface-container-highest bg-surface-container hover:bg-surface-container-high hover:text-primary text-on-surface font-headline-sm text-headline-sm font-bold transition-all cursor-pointer shadow-sm"
+          title="Export plotted data as CSV">
+          <span class="material-symbols-outlined text-[18px]">table_view</span>
+          <span>CSV</span>
+        </button>
+
+        <!-- Export PNG -->
+        <button onclick="exportChartPng()"
+          class="flex items-center gap-1.5 px-space-md py-2.5 rounded-lg bg-primary text-background font-headline-sm text-headline-sm font-bold shadow-[0_4px_14px_rgba(0,240,255,0.25)] hover:brightness-110 transition-all cursor-pointer"
+          title="Download chart as high-res PNG">
+          <span class="material-symbols-outlined text-[18px]">image</span>
+          <span>PNG</span>
+        </button>
       </div>
     </div>
 
-    <!-- Advanced Controls Container -->
+    <!-- Live KPI Summary Strip (Primary Sensor) -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-space-sm">
+      <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
+        <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">CURRENT</span>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="kpi-current" class="font-telemetry-lg text-[22px] text-primary font-bold">--</span>
+          <span class="kpi-unit font-label-caps text-[10px] text-outline"></span>
+        </div>
+      </div>
+      <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
+        <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">MINIMUM</span>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="kpi-min" class="font-telemetry-lg text-[22px] text-secondary font-bold">--</span>
+          <span class="kpi-unit font-label-caps text-[10px] text-outline"></span>
+        </div>
+      </div>
+      <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
+        <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">MAXIMUM</span>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="kpi-max" class="font-telemetry-lg text-[22px] text-error font-bold">--</span>
+          <span class="kpi-unit font-label-caps text-[10px] text-outline"></span>
+        </div>
+      </div>
+      <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
+        <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">MEAN (AVG)</span>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="kpi-mean" class="font-telemetry-lg text-[22px] text-on-surface font-bold">--</span>
+          <span class="kpi-unit font-label-caps text-[10px] text-outline"></span>
+        </div>
+      </div>
+      <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
+        <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">STD DEV (σ)</span>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="kpi-std" class="font-telemetry-lg text-[22px] text-tertiary font-bold">--</span>
+          <span class="kpi-unit font-label-caps text-[10px] text-outline"></span>
+        </div>
+      </div>
+      <div class="bg-surface-container-lowest border border-surface-container rounded-xl p-3 flex flex-col justify-between shadow-sm">
+        <span class="font-label-caps text-[9px] text-outline tracking-widest uppercase">RATE (Δ/MIN)</span>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="kpi-rate" class="font-telemetry-lg text-[22px] text-on-surface font-bold">--</span>
+          <span class="kpi-unit font-label-caps text-[10px] text-outline"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Controls Container -->
     <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-space-md bg-surface-container-low p-space-md rounded-xl border border-surface-container shadow-sm">
-      
-      <!-- Sensor Selector (Spans 3 cols) -->
+
+      <!-- Primary Sensor (3 cols) -->
       <div class="flex flex-col md:col-span-3 gap-1">
-        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Target Sensor</label>
-        <select id="sensorSelector" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+        <label class="font-label-caps text-[10px] text-primary font-bold tracking-widest uppercase">Primary Sensor (Left Axis)</label>
+        <select id="sensorSelector" onchange="onSensorSelectionChange()"
+          class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
           <option value="" disabled selected>Select sensor...</option>
           {% for sensor in sensors %}
             <option value="{{ sensor.identifier }}">{{ sensor.name }} ({{ sensor.identifier }})</option>
@@ -36,22 +108,37 @@
         </select>
       </div>
 
-      <!-- Start Time (Spans 2 cols) -->
-      <div class="flex flex-col md:col-span-2 gap-1">
-        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Start Time</label>
-        <input type="datetime-local" id="startTime" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+      <!-- Secondary Comparison Sensor (3 cols) -->
+      <div class="flex flex-col md:col-span-3 gap-1">
+        <label class="font-label-caps text-[10px] text-secondary font-bold tracking-widest uppercase">Compare Sensor (Right Axis)</label>
+        <select id="compareSelector" onchange="onSensorSelectionChange()"
+          class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-secondary cursor-pointer font-telemetry-sm text-sm">
+          <option value="">None (Single Axis)</option>
+          {% for sensor in sensors %}
+            <option value="{{ sensor.identifier }}">{{ sensor.name }} ({{ sensor.identifier }})</option>
+          {% endfor %}
+        </select>
       </div>
 
-      <!-- End Time (Spans 2 cols) -->
+      <!-- Start Time (2 cols) -->
       <div class="flex flex-col md:col-span-2 gap-1">
-        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">End Time</label>
-        <input type="datetime-local" id="endTime" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Start Time (UTC)</label>
+        <input type="datetime-local" id="startTime" onchange="onTimeFilterChange()"
+          class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-2.5 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-xs">
       </div>
 
-      <!-- Sample Limit Selector (Spans 2 cols) -->
+      <!-- End Time (2 cols) -->
       <div class="flex flex-col md:col-span-2 gap-1">
-        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Max Limit</label>
-        <select id="limitSelector" onchange="fetchChartData()" class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">End Time (UTC)</label>
+        <input type="datetime-local" id="endTime" onchange="onTimeFilterChange()"
+          class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-2.5 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-xs">
+      </div>
+
+      <!-- Sample Limit (2 cols) -->
+      <div class="flex flex-col md:col-span-2 gap-1">
+        <label class="font-label-caps text-[10px] text-outline font-bold tracking-widest uppercase">Window Limit</label>
+        <select id="limitSelector" onchange="fetchChartData()"
+          class="w-full bg-surface-container-lowest text-on-surface border border-surface-container px-3 py-2 rounded-lg focus:outline-none focus:border-primary cursor-pointer font-telemetry-sm text-sm">
           <option value="50">50 pts</option>
           <option value="100" selected>100 pts</option>
           <option value="500">500 pts</option>
@@ -59,21 +146,55 @@
           <option value="2000">2000 pts</option>
         </select>
       </div>
-      
-      <!-- Clear/Refresh Button (Spans 1 col) -->
-      <div class="flex items-end md:col-span-1 h-full">
-        <button onclick="resetFilters()" class="flex items-center justify-center bg-surface-container-highest hover:bg-error/20 hover:text-error text-on-surface border border-surface-container-highest rounded-lg transition-colors font-bold w-full h-[38px] mt-[18px]" title="Clear Filters">
-          <span class="material-symbols-outlined text-[20px]">filter_alt_off</span>
-        </button>
+    </div>
+
+    <!-- Analysis & Overlay Toolbar -->
+    <div class="w-full flex flex-wrap items-center justify-between gap-space-sm bg-surface-container-low px-space-md py-2.5 rounded-xl border border-surface-container shadow-sm">
+
+      <!-- Quick Time Presets -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span class="font-label-caps text-[10px] text-outline uppercase mr-1">PRESET:</span>
+        <button onclick="applyTimePreset(5)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">5m</button>
+        <button onclick="applyTimePreset(15)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">15m</button>
+        <button onclick="applyTimePreset(60)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">1h</button>
+        <button onclick="applyTimePreset(1440)" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-primary/15 hover:text-primary border border-surface-container text-on-surface font-telemetry-sm text-xs transition-colors">24h</button>
+        <button onclick="resetFilters()" class="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-error/15 hover:text-error border border-surface-container text-outline font-telemetry-sm text-xs transition-colors" title="Clear time range">Latest</button>
       </div>
 
-      <!-- Reset Zoom Button (Spans 2 col) -->
-      <div class="flex items-end md:col-span-2 h-full">
-        <button onclick="resetChartZoom()" class="flex items-center justify-center gap-2 bg-surface-container-highest hover:bg-primary/20 hover:text-primary text-on-surface border border-surface-container-highest rounded-lg transition-colors font-bold w-full h-[38px] mt-[18px]" title="Reset Zoom">
-          <span class="material-symbols-outlined text-[18px]">zoom_out_map</span> Zoom
+      <!-- Analysis Overlays & Zoom -->
+      <div class="flex flex-wrap items-center gap-space-md">
+        <!-- Moving Average (SMA) Toggle -->
+        <div class="flex items-center gap-2">
+          <label class="flex items-center gap-2 cursor-pointer select-none">
+            <input type="checkbox" id="smaToggle" onchange="rebuildChartOverlays()" class="accent-primary w-4 h-4 cursor-pointer">
+            <span class="font-label-caps text-[10px] text-on-surface tracking-wider">SMA TREND</span>
+          </label>
+          <select id="smaWindow" onchange="rebuildChartOverlays()"
+            class="bg-surface-container-lowest text-on-surface border border-surface-container px-2 py-0.5 rounded text-xs font-telemetry-sm focus:outline-none">
+            <option value="5">5 pt</option>
+            <option value="10" selected>10 pt</option>
+            <option value="20">20 pt</option>
+          </select>
+        </div>
+
+        <div class="w-px h-5 bg-surface-container-highest hidden sm:block"></div>
+
+        <!-- Automation Threshold Overlay Toggle -->
+        <label class="flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="thresholdToggle" checked onchange="rebuildChartOverlays()" class="accent-primary w-4 h-4 cursor-pointer">
+          <span class="font-label-caps text-[10px] text-on-surface tracking-wider">RULE THRESHOLDS</span>
+          <span id="thresholdCountBadge" class="px-1.5 py-0.5 rounded bg-surface-container text-outline font-telemetry-sm text-[10px]">0</span>
+        </label>
+
+        <div class="w-px h-5 bg-surface-container-highest hidden sm:block"></div>
+
+        <!-- Reset Zoom -->
+        <button onclick="resetChartZoom()"
+          class="flex items-center gap-1.5 px-3 py-1 rounded bg-surface-container-highest hover:bg-primary/20 hover:text-primary text-on-surface font-telemetry-sm text-xs font-bold transition-colors">
+          <span class="material-symbols-outlined text-[15px]">zoom_out_map</span>
+          <span>Reset Zoom</span>
         </button>
       </div>
-
     </div>
 
     <!-- Chart Canvas Container -->
@@ -82,7 +203,7 @@
         <span class="material-symbols-outlined text-primary text-4xl animate-spin mb-2">sync</span>
         <span class="text-primary font-telemetry-sm font-bold tracking-wider">FETCHING ARCHIVE...</span>
       </div>
-      
+
       <canvas id="telemetryChart" class="w-full h-full cursor-crosshair"></canvas>
     </div>
 
@@ -95,7 +216,576 @@
 
 <script>
   let telemetryChart = null;
-  
+  let eventSource = null;
+  let isLiveStreaming = false;
+
+  const chartState = {
+    primaryId: '',
+    primaryName: '',
+    primaryUnit: '',
+    primaryTimestamps: [],
+    primaryValues: [],
+    primaryRules: [],
+
+    compareId: '',
+    compareName: '',
+    compareUnit: '',
+    compareTimestamps: [],
+    compareValues: [],
+  };
+
+  // --- 8. Theme-Aware Chart Palette ---
+  function getChartPalette() {
+    const isDark = document.documentElement.classList.contains('dark');
+    if (isDark) {
+      return {
+        primary: '#00F0FF',
+        primaryFillTop: 'rgba(0, 240, 255, 0.35)',
+        primaryFillBottom: 'rgba(0, 240, 255, 0.0)',
+        secondary: '#B4C5FF',
+        sma: '#4EDEA3',
+        threshold: '#FFB4AB',
+        thresholdBg: 'rgba(147, 0, 10, 0.85)',
+        thresholdText: '#FFDAD6',
+        grid: '#2A2D31',
+        text: '#B9CACB',
+        pointBg: '#0F131C',
+        tooltipBg: 'rgba(24, 27, 37, 0.94)',
+        tooltipBorder: '#3B494B',
+        exportBg: '#0A0E17',
+      };
+    }
+    return {
+      primary: '#094CB2',
+      primaryFillTop: 'rgba(9, 76, 178, 0.25)',
+      primaryFillBottom: 'rgba(9, 76, 178, 0.0)',
+      secondary: '#6D5E00',
+      sma: '#006970',
+      threshold: '#BA1A1A',
+      thresholdBg: 'rgba(186, 26, 26, 0.90)',
+      thresholdText: '#FFFFFF',
+      grid: '#E0DBD0',
+      text: '#44474F',
+      pointBg: '#FFFFFF',
+      tooltipBg: 'rgba(255, 255, 255, 0.96)',
+      tooltipBorder: '#C3C6CF',
+      exportBg: '#FFFFFF',
+    };
+  }
+
+  // --- Custom Plugin 1: Solid Theme Background (for clean PNG export) ---
+  const canvasBackgroundPlugin = {
+    id: 'canvasBackground',
+    beforeDraw(chart, args, opts) {
+      const { ctx, width, height } = chart;
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = opts.color || getChartPalette().exportBg;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    },
+  };
+
+  // --- 4. Automation Rule Threshold Overlay Plugin ---
+  const comparatorSymbol = {
+    gt: '>', '>': '>',
+    gte: '≥', '>=': '≥',
+    lt: '<', '<': '<',
+    lte: '≤', '<=': '≤',
+    eq: '=', '==': '=',
+  };
+
+  const thresholdLinesPlugin = {
+    id: 'thresholdLines',
+    afterDatasetsDraw(chart) {
+      const toggle = document.getElementById('thresholdToggle');
+      if (!toggle || !toggle.checked || !chartState.primaryRules.length) return;
+
+      const yScale = chart.scales.y;
+      const { left, right, top, bottom } = chart.chartArea;
+      if (!yScale) return;
+
+      const palette = getChartPalette();
+      const ctx = chart.ctx;
+      ctx.save();
+
+      chartState.primaryRules.forEach((rule) => {
+        const yPx = yScale.getPixelForValue(rule.threshold_value);
+        if (yPx < top || yPx > bottom) return;
+
+        ctx.beginPath();
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = palette.threshold;
+        ctx.moveTo(left, yPx);
+        ctx.lineTo(right, yPx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const compKey = String(rule.comparator || '').toLowerCase();
+        const sym = comparatorSymbol[compKey] || rule.comparator;
+        const pwmSuffix = rule.target_command === 'on' && rule.target_pwm != null ? ` ${rule.target_pwm}%` : '';
+        const label = `${rule.rule_name}: ${sym} ${rule.threshold_value}${chartState.primaryUnit} → ${rule.actuator_name} ${String(rule.target_command).toUpperCase()}${pwmSuffix}`;
+
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        const textWidth = ctx.measureText(label).width;
+        const padX = 6;
+        const boxH = 16;
+        const boxX = left + 8;
+        const boxY = Math.max(top + 2, yPx - boxH - 3);
+
+        ctx.fillStyle = palette.thresholdBg;
+        ctx.fillRect(boxX, boxY, textWidth + padX * 2, boxH);
+
+        ctx.fillStyle = palette.thresholdText;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, boxX + padX, boxY + boxH / 2);
+      });
+
+      ctx.restore();
+    },
+  };
+
+  // --- 5. Simple Moving Average (SMA) ---
+  function computeSMA(values, windowSize) {
+    const out = [];
+    for (let i = 0; i < values.length; i++) {
+      if (values[i] === null || values[i] === undefined) {
+        out.push(null);
+        continue;
+      }
+      let sum = 0;
+      let count = 0;
+      for (let j = Math.max(0, i - windowSize + 1); j <= i; j++) {
+        if (values[j] !== null && values[j] !== undefined) {
+          sum += values[j];
+          count++;
+        }
+      }
+      out.push(count > 0 ? Number((sum / count).toFixed(3)) : null);
+    }
+    return out;
+  }
+
+  // --- 3. Live KPI Summary Calculation ---
+  function updateKPIs() {
+    const vals = chartState.primaryValues.filter((v) => v !== null && !Number.isNaN(v));
+    const unit = chartState.primaryUnit || '';
+    document.querySelectorAll('.kpi-unit').forEach((el) => (el.textContent = unit));
+
+    if (!vals.length) {
+      ['kpi-current', 'kpi-min', 'kpi-max', 'kpi-mean', 'kpi-std', 'kpi-rate'].forEach(
+        (id) => (document.getElementById(id).textContent = '--')
+      );
+      return;
+    }
+
+    const fmt = (n) => (Math.abs(n) >= 100 ? n.toFixed(1) : n.toFixed(2));
+    const current = vals[vals.length - 1];
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const variance = vals.reduce((acc, v) => acc + (v - mean) ** 2, 0) / vals.length;
+    const std = Math.sqrt(variance);
+
+    // Rate of change (Δ/min) across up to the last 10 samples
+    let rateStr = '0.00';
+    if (chartState.primaryValues.length >= 2) {
+      const endIdx = chartState.primaryValues.length - 1;
+      const startIdx = Math.max(0, endIdx - 10);
+      const tEnd = Date.parse(chartState.primaryTimestamps[endIdx].replace(' ', 'T') + 'Z');
+      const tStart = Date.parse(chartState.primaryTimestamps[startIdx].replace(' ', 'T') + 'Z');
+      const dtMin = (tEnd - tStart) / 60000;
+      if (dtMin > 0) {
+        const rate = (chartState.primaryValues[endIdx] - chartState.primaryValues[startIdx]) / dtMin;
+        rateStr = (rate >= 0 ? '+' : '') + fmt(rate);
+      }
+    }
+
+    document.getElementById('kpi-current').textContent = fmt(current);
+    document.getElementById('kpi-min').textContent = fmt(min);
+    document.getElementById('kpi-max').textContent = fmt(max);
+    document.getElementById('kpi-mean').textContent = fmt(mean);
+    document.getElementById('kpi-std').textContent = fmt(std);
+    document.getElementById('kpi-rate').textContent = rateStr;
+  }
+
+  // --- 6. Dual-Sensor Timeline Merge ---
+  function buildMergedSeries() {
+    if (!chartState.compareId || !chartState.compareTimestamps.length) {
+      return {
+        labels: [...chartState.primaryTimestamps],
+        primaryData: [...chartState.primaryValues],
+        compareData: [],
+      };
+    }
+
+    const pMap = new Map();
+    chartState.primaryTimestamps.forEach((ts, idx) => pMap.set(ts, chartState.primaryValues[idx]));
+    const cMap = new Map();
+    chartState.compareTimestamps.forEach((ts, idx) => cMap.set(ts, chartState.compareValues[idx]));
+
+    const labels = Array.from(new Set([...chartState.primaryTimestamps, ...chartState.compareTimestamps])).sort();
+    const primaryData = labels.map((ts) => (pMap.has(ts) ? pMap.get(ts) : null));
+    const compareData = labels.map((ts) => (cMap.has(ts) ? cMap.get(ts) : null));
+    return { labels, primaryData, compareData };
+  }
+
+  function buildDatasets(ctx, primaryData, compareData) {
+    const palette = getChartPalette();
+    const gradient = ctx.createLinearGradient(0, 0, 0, 420);
+    gradient.addColorStop(0, palette.primaryFillTop);
+    gradient.addColorStop(1, palette.primaryFillBottom);
+
+    const datasets = [
+      {
+        label: `${chartState.primaryName} (${chartState.primaryUnit})`,
+        data: primaryData,
+        yAxisID: 'y',
+        borderColor: palette.primary,
+        backgroundColor: gradient,
+        borderWidth: 2,
+        pointBackgroundColor: palette.pointBg,
+        pointBorderColor: palette.primary,
+        pointBorderWidth: 1,
+        pointRadius: primaryData.length > 150 ? 0 : 2,
+        pointHoverRadius: 5,
+        fill: true,
+        spanGaps: true,
+        tension: 0.25,
+      },
+    ];
+
+    if (document.getElementById('smaToggle').checked) {
+      const win = parseInt(document.getElementById('smaWindow').value, 10) || 10;
+      datasets.push({
+        label: `SMA (${win})`,
+        data: computeSMA(primaryData, win),
+        yAxisID: 'y',
+        borderColor: palette.sma,
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        borderDash: [5, 4],
+        pointRadius: 0,
+        pointHoverRadius: 3,
+        fill: false,
+        spanGaps: true,
+        tension: 0.3,
+      });
+    }
+
+    if (chartState.compareId && compareData.length) {
+      datasets.push({
+        label: `${chartState.compareName} (${chartState.compareUnit})`,
+        data: compareData,
+        yAxisID: 'y1',
+        borderColor: palette.secondary,
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        pointBackgroundColor: palette.pointBg,
+        pointBorderColor: palette.secondary,
+        pointRadius: compareData.length > 150 ? 0 : 2,
+        pointHoverRadius: 5,
+        fill: false,
+        spanGaps: true,
+        tension: 0.25,
+      });
+    }
+
+    return datasets;
+  }
+
+  function renderChart() {
+    const canvas = document.getElementById('telemetryChart');
+    const ctx = canvas.getContext('2d');
+    const palette = getChartPalette();
+
+    Chart.defaults.color = palette.text;
+    Chart.defaults.font.family = '"JetBrains Mono", monospace';
+
+    if (telemetryChart) {
+      telemetryChart.destroy();
+    }
+
+    const { labels, primaryData, compareData } = buildMergedSeries();
+    const datasets = buildDatasets(ctx, primaryData, compareData);
+    const hasCompare = Boolean(chartState.compareId && compareData.length);
+
+    telemetryChart = new Chart(ctx, {
+      type: 'line',
+      data: { labels, datasets },
+      plugins: [canvasBackgroundPlugin, thresholdLinesPlugin],
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 250 },
+        plugins: {
+          canvasBackground: { color: palette.exportBg },
+          legend: { display: true, position: 'top', labels: { color: palette.text, usePointStyle: true } },
+          tooltip: {
+            mode: 'index',
+            intersect: false,
+            backgroundColor: palette.tooltipBg,
+            titleColor: palette.primary,
+            bodyColor: palette.text,
+            borderColor: palette.tooltipBorder,
+            borderWidth: 1,
+          },
+          zoom: {
+            pan: {
+              enabled: true,
+              mode: 'x',
+              modifierKey: 'ctrl',
+              onPanStart: () => { if (isLiveStreaming) stopLiveStream('Paused (panning)'); },
+            },
+            zoom: {
+              wheel: { enabled: true, speed: 0.1 },
+              drag: {
+                enabled: true,
+                backgroundColor: palette.primaryFillTop,
+                borderColor: palette.primary,
+                borderWidth: 1,
+              },
+              pinch: { enabled: true },
+              mode: 'x',
+              onZoomStart: () => { if (isLiveStreaming) stopLiveStream('Paused (zoomed)'); },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { color: palette.grid, drawBorder: false },
+            ticks: { color: palette.text, maxTicksLimit: 10 },
+          },
+          y: {
+            type: 'linear',
+            position: 'left',
+            title: {
+              display: Boolean(chartState.primaryUnit),
+              text: `${chartState.primaryName} (${chartState.primaryUnit})`,
+              color: palette.primary,
+            },
+            grid: { color: palette.grid, drawBorder: false },
+            ticks: { color: palette.text },
+          },
+          y1: {
+            type: 'linear',
+            position: 'right',
+            display: hasCompare,
+            title: {
+              display: hasCompare,
+              text: `${chartState.compareName} (${chartState.compareUnit})`,
+              color: palette.secondary,
+            },
+            grid: { drawOnChartArea: false },
+            ticks: { color: palette.secondary },
+          },
+        },
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      },
+    });
+  }
+
+  function rebuildChartOverlays() {
+    if (!telemetryChart) return;
+    const ctx = document.getElementById('telemetryChart').getContext('2d');
+    const { labels, primaryData, compareData } = buildMergedSeries();
+    telemetryChart.data.labels = labels;
+    telemetryChart.data.datasets = buildDatasets(ctx, primaryData, compareData);
+    telemetryChart.update('none');
+  }
+
+  function formatIsoParam(val) {
+    if (!val) return '';
+    return val.length === 16 ? `${val}:00` : val;
+  }
+
+  // --- Fetch Historical Data ---
+  function fetchChartData() {
+    const primaryId = document.getElementById('sensorSelector').value;
+    let compareId = document.getElementById('compareSelector').value;
+    const limit = document.getElementById('limitSelector').value;
+    const startTime = formatIsoParam(document.getElementById('startTime').value);
+    const endTime = formatIsoParam(document.getElementById('endTime').value);
+
+    if (!primaryId) return;
+    if (compareId === primaryId) {
+      compareId = '';
+      document.getElementById('compareSelector').value = '';
+    }
+
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+
+    const buildUrl = (id) => {
+      let url = `/api/history/${id}?limit=${limit}`;
+      if (startTime) url += `&start=${encodeURIComponent(startTime)}`;
+      if (endTime) url += `&end=${encodeURIComponent(endTime)}`;
+      return url;
+    };
+
+    const requests = [fetch(buildUrl(primaryId)).then((r) => r.json())];
+    if (compareId) {
+      requests.push(fetch(buildUrl(compareId)).then((r) => r.json()));
+    }
+
+    Promise.all(requests)
+      .then(([primaryRes, compareRes]) => {
+        document.getElementById('loadingOverlay').classList.add('hidden');
+        if (primaryRes.status !== 'success') {
+          alert('Failed to load historical data: ' + primaryRes.message);
+          return;
+        }
+
+        chartState.primaryId = primaryId;
+        chartState.primaryName = primaryRes.sensor_name;
+        chartState.primaryUnit = primaryRes.unit || '';
+        chartState.primaryTimestamps = primaryRes.timestamps || [];
+        chartState.primaryValues = primaryRes.values || [];
+        chartState.primaryRules = primaryRes.rules || [];
+
+        document.getElementById('thresholdCountBadge').textContent = chartState.primaryRules.length;
+
+        if (compareId && compareRes && compareRes.status === 'success') {
+          chartState.compareId = compareId;
+          chartState.compareName = compareRes.sensor_name;
+          chartState.compareUnit = compareRes.unit || '';
+          chartState.compareTimestamps = compareRes.timestamps || [];
+          chartState.compareValues = compareRes.values || [];
+        } else {
+          chartState.compareId = '';
+          chartState.compareName = '';
+          chartState.compareUnit = '';
+          chartState.compareTimestamps = [];
+          chartState.compareValues = [];
+        }
+
+        updateKPIs();
+        renderChart();
+
+        if (isLiveStreaming) {
+          restartLiveStreamConnection();
+        }
+      })
+      .catch((error) => {
+        document.getElementById('loadingOverlay').classList.add('hidden');
+        console.error('Network Error:', error);
+      });
+  }
+
+  // --- 2. SSE Live Stream Management ---
+  function setLiveButtonUI(active, customText = null) {
+    const btn = document.getElementById('liveStreamBtn');
+    const dot = document.getElementById('liveStreamDot');
+    const lbl = document.getElementById('liveStreamLabel');
+    const hdrDot = document.getElementById('stream-header-dot');
+
+    if (active) {
+      btn.className = 'flex items-center gap-2 px-space-md py-2.5 rounded-lg border border-tertiary/60 bg-tertiary/15 text-tertiary font-headline-sm text-headline-sm font-bold transition-all cursor-pointer shadow-sm';
+      dot.className = 'w-2.5 h-2.5 rounded-full bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]';
+      hdrDot.className = 'h-1.5 w-1.5 rounded-full bg-tertiary animate-pulse shadow-[0_0_8px_currentColor]';
+      lbl.textContent = customText || 'LIVE STREAM: ON';
+    } else {
+      btn.className = 'flex items-center gap-2 px-space-md py-2.5 rounded-lg border border-surface-container-highest bg-surface-container hover:border-tertiary/50 text-on-surface font-headline-sm text-headline-sm font-bold transition-all cursor-pointer shadow-sm';
+      dot.className = 'w-2.5 h-2.5 rounded-full bg-outline';
+      hdrDot.className = 'h-1.5 w-1.5 rounded-full bg-outline';
+      lbl.textContent = customText || 'LIVE STREAM: OFF';
+    }
+  }
+
+  function startLiveStream() {
+    if (!chartState.primaryId) return;
+    if (document.getElementById('endTime').value) {
+      document.getElementById('endTime').value = '';
+      fetchChartData();
+    }
+    isLiveStreaming = true;
+    setLiveButtonUI(true);
+    restartLiveStreamConnection();
+  }
+
+  function stopLiveStream(labelOverride = null) {
+    isLiveStreaming = false;
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    setLiveButtonUI(false, labelOverride);
+  }
+
+  function toggleLiveStream() {
+    if (isLiveStreaming) stopLiveStream();
+    else startLiveStream();
+  }
+
+  function restartLiveStreamConnection() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    if (!isLiveStreaming || !chartState.primaryId) return;
+
+    const ids = [chartState.primaryId];
+    if (chartState.compareId) ids.push(chartState.compareId);
+
+    eventSource = new EventSource(`/api/stream/telemetry?sensors=${encodeURIComponent(ids.join(','))}`);
+    eventSource.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        const readings = msg.readings || {};
+        const ts = msg.timestamp;
+        const maxPts = parseInt(document.getElementById('limitSelector').value, 10) || 100;
+        let updated = false;
+
+        if (readings[chartState.primaryId] !== undefined) {
+          chartState.primaryTimestamps.push(ts);
+          chartState.primaryValues.push(Number(readings[chartState.primaryId]));
+          while (chartState.primaryTimestamps.length > maxPts) {
+            chartState.primaryTimestamps.shift();
+            chartState.primaryValues.shift();
+          }
+          updated = true;
+        }
+
+        if (chartState.compareId && readings[chartState.compareId] !== undefined) {
+          chartState.compareTimestamps.push(ts);
+          chartState.compareValues.push(Number(readings[chartState.compareId]));
+          while (chartState.compareTimestamps.length > maxPts) {
+            chartState.compareTimestamps.shift();
+            chartState.compareValues.shift();
+          }
+          updated = true;
+        }
+
+        if (updated) {
+          updateKPIs();
+          rebuildChartOverlays();
+        }
+      } catch (err) {
+        console.error('SSE parse error:', err);
+      }
+    };
+  }
+
+  // --- Controls & Presets ---
+  function onSensorSelectionChange() {
+    fetchChartData();
+  }
+
+  function onTimeFilterChange() {
+    if (document.getElementById('endTime').value && isLiveStreaming) {
+      stopLiveStream('Paused (custom range)');
+    }
+    fetchChartData();
+  }
+
+  function applyTimePreset(minutesAgo) {
+    const now = new Date();
+    const start = new Date(now.getTime() - minutesAgo * 60 * 1000);
+    document.getElementById('startTime').value = start.toISOString().slice(0, 16);
+    document.getElementById('endTime').value = '';
+    fetchChartData();
+  }
+
   function resetFilters() {
     document.getElementById('startTime').value = '';
     document.getElementById('endTime').value = '';
@@ -104,149 +794,82 @@
   }
 
   function resetChartZoom() {
-    if (telemetryChart) {
-      telemetryChart.resetZoom();
-    }
+    if (telemetryChart) telemetryChart.resetZoom();
   }
 
-  function fetchChartData() {
-    const sensorId = document.getElementById('sensorSelector').value;
-    const limit = document.getElementById('limitSelector').value;
-    const startTime = document.getElementById('startTime').value;
-    const endTime = document.getElementById('endTime').value;
-    
-    if (!sensorId) return;
-
-    document.getElementById('loadingOverlay').classList.remove('hidden');
-
-    let apiUrl = `/api/history/${sensorId}?limit=${limit}`;
-    if (startTime) apiUrl += `&start=${startTime}:00`;
-    if (endTime) apiUrl += `&end=${endTime}:00`;
-
-    fetch(apiUrl)
-      .then(response => response.json())
-      .then(data => {
-        document.getElementById('loadingOverlay').classList.add('hidden');
-        
-        if (data.status === 'success') {
-          renderChart(data.timestamps, data.values, `${data.sensor_name} (${data.unit})`);
-        } else {
-          console.error("API Error:", data.message);
-          alert("Failed to load historical data: " + data.message);
-        }
-      })
-      .catch(error => {
-        document.getElementById('loadingOverlay').classList.add('hidden');
-        console.error("Network Error:", error);
-      });
-  }
-
-  function renderChart(labels, dataPoints, datasetLabel) {
-    const ctx = document.getElementById('telemetryChart').getContext('2d');
-
-    Chart.defaults.color = '#8A9296'; 
-    Chart.defaults.font.family = '"JetBrains Mono", monospace';
-
-    if (telemetryChart) {
-      telemetryChart.destroy();
+  // --- 7. Real CSV & PNG Exports ---
+  function exportChartCsv() {
+    if (!chartState.primaryId || !chartState.primaryTimestamps.length) {
+      alert('No data loaded to export.');
+      return;
     }
 
-    const gradient = ctx.createLinearGradient(0, 0, 0, 400);
-    gradient.addColorStop(0, 'rgba(0, 240, 255, 0.5)'); 
-    gradient.addColorStop(1, 'rgba(0, 240, 255, 0.0)');
+    const { labels, primaryData, compareData } = buildMergedSeries();
+    const hasCompare = Boolean(chartState.compareId && compareData.length);
 
-    telemetryChart = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: labels,
-        datasets: [{
-          label: datasetLabel,
-          data: dataPoints,
-          borderColor: '#00F0FF', 
-          backgroundColor: gradient,
-          borderWidth: 2,
-          pointBackgroundColor: '#121212',
-          pointBorderColor: '#00F0FF',
-          pointBorderWidth: 1,
-          pointRadius: 1,
-          pointHoverRadius: 5,
-          fill: true,
-          tension: 0.3 
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: true, position: 'top' },
-          tooltip: {
-            mode: 'index',
-            intersect: false,
-            backgroundColor: 'rgba(30, 31, 34, 0.9)',
-            titleColor: '#00F0FF',
-            bodyColor: '#E2E2E2',
-            borderColor: '#3F4448',
-            borderWidth: 1
-          },
-          zoom: {
-            pan: {
-              enabled: true,
-              mode: 'x', // Allow panning horizontally
-              modifierKey: 'ctrl', // Hold Ctrl (or Cmd) to pan
-            },
-            zoom: {
-              wheel: {
-                enabled: true, // Zoom with mouse wheel
-                speed: 0.1
-              },
-              drag: {
-                enabled: true, // Click and drag to draw a box and zoom into that timeframe
-                backgroundColor: 'rgba(0, 240, 255, 0.2)',
-                borderColor: '#00F0FF',
-                borderWidth: 1
-              },
-              pinch: {
-                enabled: true // Zoom with two fingers on trackpad/mobile
-              },
-              mode: 'x', // Restrict zoom to the timeline axis
-            }
-          }
-        },
-        scales: {
-          x: {
-            grid: { color: '#2A2D31', drawBorder: false },
-            ticks: { maxTicksLimit: 10 }
-          },
-          y: {
-            grid: { color: '#2A2D31', drawBorder: false },
-            beginAtZero: false
-          }
-        },
-        interaction: { mode: 'nearest', axis: 'x', intersect: false }
+    const header = hasCompare
+      ? `Timestamp (UTC),"${chartState.primaryName} (${chartState.primaryUnit})","${chartState.compareName} (${chartState.compareUnit})"`
+      : `Timestamp (UTC),"${chartState.primaryName} (${chartState.primaryUnit})"`;
+
+    const rows = [header];
+    labels.forEach((ts, idx) => {
+      const pVal = primaryData[idx] ?? '';
+      if (hasCompare) {
+        const cVal = compareData[idx] ?? '';
+        rows.push(`${ts},${pVal},${cVal}`);
+      } else {
+        rows.push(`${ts},${pVal}`);
       }
     });
+
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `MSMICS_${chartState.primaryId}${hasCompare ? '_' + chartState.compareId : ''}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
+
+  function exportChartPng() {
+    if (!telemetryChart) {
+      alert('No chart rendered to export.');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = telemetryChart.toBase64Image('image/png', 1.0);
+    link.download = `MSMICS_${chartState.primaryId || 'chart'}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  // --- Init from URL Params ---
   window.addEventListener('DOMContentLoaded', () => {
     const urlParams = new URLSearchParams(window.location.search);
     const targetSensor = urlParams.get('sensor');
     const targetLimit = urlParams.get('limit');
+    const sensorSelect = document.getElementById('sensorSelector');
 
-    if (targetSensor) {
-      const sensorSelect = document.getElementById('sensorSelector');
-      // Ensure the requested sensor actually exists in the dropdown
-      if (Array.from(sensorSelect.options).some(opt => opt.value === targetSensor)) {
-        sensorSelect.value = targetSensor;
-      }
+    if (targetSensor && Array.from(sensorSelect.options).some((opt) => opt.value === targetSensor)) {
+      sensorSelect.value = targetSensor;
+    } else if (sensorSelect.options.length > 1) {
+      sensorSelect.selectedIndex = 1;
     }
-    
+
     if (targetLimit) {
       document.getElementById('limitSelector').value = targetLimit;
     }
 
-    // Auto-fetch if a sensor is selected
-    if (document.getElementById('sensorSelector').value) {
+    if (sensorSelect.value) {
       fetchChartData();
     }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    if (eventSource) eventSource.close();
   });
 </script>
 {% endblock %}
